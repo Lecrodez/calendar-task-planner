@@ -1,0 +1,20 @@
+# Локальные учебные файлы
+/AGENTS.md
+/GO_PROGRESS.md
+/GO_STUDY_PLAN.md
+
+# Настройки редакторов
+/.vscode/
+/.idea/
+
+# Локальные переменные окружения
+.env
+.env.*
+!.env.example
+
+# Результаты сборки и тестов Go
+/bin/
+/calendar-task-planner
+*.exe
+*.test
+/coverage.out

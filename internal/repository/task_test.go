@@ -9,7 +9,8 @@ import (
 
 func validTask() model.Task {
 	start := time.Date(2026, time.November, 12, 18, 0, 0, 0, time.UTC)
-	return model.Task{Title: "Test task", StartAt: start, EndAt: start.Add(time.Hour)}
+	end := start.Add(time.Hour)
+	return model.Task{Title: "Test task", StartAt: &start, EndAt: &end}
 }
 
 func createTestTask(t *testing.T) model.Task {

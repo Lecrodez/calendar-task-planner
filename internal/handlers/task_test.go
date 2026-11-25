@@ -174,8 +174,9 @@ func TestCreateTasksBadRequest(t *testing.T) {
 
 func TestCompleteTaskUpdatesBothValues(t *testing.T) {
 	start := time.Date(2026, time.November, 12, 18, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
 	task, err := repository.CreateTask(model.Task{
-		Title: "Проверить статус задачи", StartAt: start, EndAt: start.Add(time.Hour),
+		Title: "Проверить статус задачи", StartAt: &start, EndAt: &end,
 	})
 	if err != nil {
 		t.Fatalf("создать задачу: %v", err)

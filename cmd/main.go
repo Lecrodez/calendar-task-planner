@@ -22,7 +22,12 @@ func main() {
 
 	mux.HandleFunc("PATCH /tasks/{id}", handler.CompleteTask)
 
+	mux.HandleFunc("PATCH /tasks/{id}/category", handler.SetTaskCategory)
+
+	log.Println("Starting server on: http://127.0.0.1:8080")
+
 	err := http.ListenAndServe("localhost:8080", mux)
+
 	if err != nil {
 		log.Fatal(err)
 	}

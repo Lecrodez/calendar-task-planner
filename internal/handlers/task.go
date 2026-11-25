@@ -13,6 +13,10 @@ type Complete struct {
 	Completed *bool `json:"completed"`
 }
 
+type Category struct {
+	Category model.Category `json:"category"`
+}
+
 func GetTasks(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
@@ -46,7 +50,6 @@ func CreateTasks(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("encode tasks: %v", err)
 	}
-
 }
 
 func DeleteTask(w http.ResponseWriter, r *http.Request) {
@@ -102,4 +105,43 @@ func CompleteTask(w http.ResponseWriter, r *http.Request) {
 		log.Printf("encode tasks: %v", err)
 	}
 
+}
+
+func SetTaskCategory(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+
+	if err != nil || id <= 0 {
+		http.Error(w, "id must be a positive integer", http.StatusBadRequest)
+		return
+	}
+
+	var category Category
+
+	err = json.NewDecoder(r.Body).Decode(&category)
+
+	if err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	task, err := repository.SetTaskCategory(id, category.Category)
+
+	if err == repository.ErrCategoryNotFound {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err == repository.ErrTaskNotFound {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	err = json.NewEncoder(w).Encode(task)
+	if err != nil {
+		log.Printf("encode tasks: %v", err)
+		return
+	}
 }

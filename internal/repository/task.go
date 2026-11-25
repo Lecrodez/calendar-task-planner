@@ -10,6 +10,7 @@ var ErrNoTitle = errors.New("title is required")
 var ErrNoDurability = errors.New("start_at and end_at are required")
 var ErraStartAfterEnd = errors.New("end_at must be after start_at")
 var ErrTaskNotFound = errors.New("task not found")
+var ErrCategoryNotFound = errors.New("category not found")
 
 var taskRepository = make([]model.Task, 0)
 
@@ -34,11 +35,13 @@ func CreateTask(task model.Task) (model.Task, error) {
 		return model.Task{}, ErrNoTitle
 	}
 
-	if task.StartAt.IsZero() || task.EndAt.IsZero() {
+	if (task.StartAt == nil) != (task.EndAt == nil) {
 		return model.Task{}, ErrNoDurability
 	}
 
-	if !task.EndAt.After(task.StartAt) {
+	start := task.StartAt
+
+	if task.StartAt != nil && !task.EndAt.After(*start) {
 		return model.Task{}, ErraStartAfterEnd
 	}
 
@@ -79,4 +82,26 @@ func SetTaskCompleted(id int64, completed bool) (model.Task, error) {
 	}
 
 	return model.Task{}, ErrTaskNotFound
+}
+
+func SetTaskCategory(id int64, category model.Category) (model.Task, error) {
+
+	switch category {
+	case model.CategoryImportantUrgent, model.CategoryImportantNotUrgent, model.CategoryNotImportantUrgent, model.CategoryNotImportantNotUrgent:
+		mu.Lock()
+
+		defer mu.Unlock()
+
+		for i := range taskRepository {
+			if taskRepository[i].ID == id {
+				taskRepository[i].Category = category
+				return taskRepository[i], nil
+			}
+		}
+
+		return model.Task{}, ErrTaskNotFound
+	default:
+		return model.Task{}, ErrCategoryNotFound
+	}
+
 }

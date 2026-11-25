@@ -65,3 +65,18 @@ func DeleteTask(id int64) error {
 	}
 	return ErrTaskNotFound
 }
+
+func SetTaskCompleted(id int64, completed bool) (model.Task, error) {
+	mu.Lock()
+
+	defer mu.Unlock()
+
+	for i := range taskRepository {
+		if taskRepository[i].ID == id {
+			taskRepository[i].Completed = completed
+			return taskRepository[i], nil
+		}
+	}
+
+	return model.Task{}, ErrTaskNotFound
+}

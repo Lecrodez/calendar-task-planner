@@ -20,6 +20,8 @@ func main() {
 
 	mux.HandleFunc("DELETE /tasks/{id}", handler.DeleteTask)
 
+	mux.HandleFunc("PATCH /tasks/{id}", handler.CompleteTask)
+
 	err := http.ListenAndServe("localhost:8080", mux)
 	if err != nil {
 		log.Fatal(err)

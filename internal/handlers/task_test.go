@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	model "calendar-task-planner/internal/models"
 	"calendar-task-planner/internal/repository"
@@ -166,6 +167,70 @@ func TestCreateTasksBadRequest(t *testing.T) {
 			}
 			if after := len(repository.GetTasks()); after != before {
 				t.Errorf("после отклонённого запроса число задач изменилось с %d до %d", before, after)
+			}
+		})
+	}
+}
+
+func TestCompleteTaskUpdatesBothValues(t *testing.T) {
+	start := time.Date(2026, time.November, 12, 18, 0, 0, 0, time.UTC)
+	task, err := repository.CreateTask(model.Task{
+		Title: "Проверить статус задачи", StartAt: start, EndAt: start.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("создать задачу: %v", err)
+	}
+	t.Cleanup(func() { _ = repository.DeleteTask(task.ID) })
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("PATCH /tasks/{id}", CompleteTask)
+	path := fmt.Sprintf("/tasks/%d", task.ID)
+	for _, completed := range []bool{true, false} {
+		req := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(fmt.Sprintf(`{"completed":%t}`, completed)))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("completed=%t: статус %d, ожидали 200, тело %q", completed, rec.Code, rec.Body.String())
+		}
+		if got := rec.Result().Header.Get("Content-Type"); got != "application/json" {
+			t.Errorf("Content-Type %q, ожидали application/json", got)
+		}
+		var updated struct {
+			ID        int64 `json:"id"`
+			Completed *bool `json:"completed"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+			t.Fatalf("прочитать обновлённую задачу: %v", err)
+		}
+		if updated.ID != task.ID || updated.Completed == nil || *updated.Completed != completed {
+			t.Errorf("ожидали задачу %d с completed=%t, получили JSON %q", task.ID, completed, rec.Body.String())
+		}
+	}
+}
+
+func TestCompleteTaskRejectsInvalidRequests(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("PATCH /tasks/{id}", CompleteTask)
+	tests := []struct {
+		name string
+		path string
+		body string
+		want int
+	}{
+		{"invalid ID", "/tasks/0", `{"completed":true}`, http.StatusBadRequest},
+		{"malformed JSON", "/tasks/1", `{`, http.StatusBadRequest},
+		{"missing completed", "/tasks/1", `{}`, http.StatusBadRequest},
+		{"null completed", "/tasks/1", `{"completed":null}`, http.StatusBadRequest},
+		{"wrong completed type", "/tasks/1", `{"completed":"false"}`, http.StatusBadRequest},
+		{"unknown task", "/tasks/9223372036854775807", `{"completed":true}`, http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPatch, tt.path, strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tt.want {
+				t.Errorf("получили статус %d, ожидали %d, тело %q", rec.Code, tt.want, rec.Body.String())
 			}
 		})
 	}

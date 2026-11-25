@@ -95,3 +95,32 @@ func TestCreateTaskDoesNotReuseDeletedID(t *testing.T) {
 		t.Errorf("после удаления ID %d получили ID %d, ожидали больший", first.ID, next.ID)
 	}
 }
+
+func TestSetTaskCompleted(t *testing.T) {
+	task := createTestTask(t)
+	for _, completed := range []bool{true, false} {
+		updated, err := SetTaskCompleted(task.ID, completed)
+		if err != nil {
+			t.Fatalf("обновить задачу %d до completed=%t: %v", task.ID, completed, err)
+		}
+		want := task
+		want.Completed = completed
+		if updated != want {
+			t.Errorf("получили %+v, ожидали %+v", updated, want)
+		}
+		stored := GetTasks()
+		if len(stored) != 1 || stored[0] != want {
+			t.Fatalf("ожидали в хранилище задачу %+v, получили %+v", want, stored)
+		}
+	}
+}
+
+func TestSetTaskCompletedMissingTask(t *testing.T) {
+	task := createTestTask(t)
+	if err := DeleteTask(task.ID); err != nil {
+		t.Fatalf("удалить задачу: %v", err)
+	}
+	if _, err := SetTaskCompleted(task.ID, true); err != ErrTaskNotFound {
+		t.Errorf("получили ошибку %v, ожидали %v", err, ErrTaskNotFound)
+	}
+}

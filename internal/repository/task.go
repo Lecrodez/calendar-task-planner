@@ -4,13 +4,15 @@ import (
 	model "calendar-task-planner/internal/models"
 	"errors"
 	"sync"
+	"time"
 )
 
 var ErrNoTitle = errors.New("title is required")
 var ErrNoDurability = errors.New("start_at and end_at are required")
-var ErraStartAfterEnd = errors.New("end_at must be after start_at")
+var ErrStartAfterEnd = errors.New("end_at must be after start_at")
 var ErrTaskNotFound = errors.New("task not found")
 var ErrCategoryNotFound = errors.New("category not found")
+var ErrNotChooseCategory = errors.New("not choose category")
 
 var taskRepository = make([]model.Task, 0)
 
@@ -42,7 +44,7 @@ func CreateTask(task model.Task) (model.Task, error) {
 	start := task.StartAt
 
 	if task.StartAt != nil && !task.EndAt.After(*start) {
-		return model.Task{}, ErraStartAfterEnd
+		return model.Task{}, ErrStartAfterEnd
 	}
 
 	mu.Lock()
@@ -104,4 +106,48 @@ func SetTaskCategory(id int64, category model.Category) (model.Task, error) {
 		return model.Task{}, ErrCategoryNotFound
 	}
 
+}
+
+func ScheduleTask(id int64, startAt, endAt time.Time) (model.Task, error) {
+
+	if startAt.IsZero() || endAt.IsZero() {
+		return model.Task{}, ErrNoDurability
+	}
+
+	if !endAt.After(startAt) {
+		return model.Task{}, ErrStartAfterEnd
+	}
+
+	mu.Lock()
+
+	defer mu.Unlock()
+
+	for i := range taskRepository {
+		if taskRepository[i].ID == id {
+			taskRepository[i].StartAt = &startAt
+			taskRepository[i].EndAt = &endAt
+
+			return taskRepository[i], nil
+		}
+	}
+
+	return model.Task{}, ErrTaskNotFound
+}
+
+func UnscheduleTask(id int64) (model.Task, error) {
+
+	mu.Lock()
+
+	defer mu.Unlock()
+
+	for i := range taskRepository {
+		if taskRepository[i].ID == id {
+			taskRepository[i].StartAt = nil
+			taskRepository[i].EndAt = nil
+
+			return taskRepository[i], nil
+		}
+	}
+
+	return model.Task{}, ErrTaskNotFound
 }

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 type Complete struct {
@@ -15,6 +16,11 @@ type Complete struct {
 
 type Category struct {
 	Category model.Category `json:"category"`
+}
+
+type Durability struct {
+	StartAt time.Time `json:"start_at"`
+	EndAt   time.Time `json:"end_at"`
 }
 
 func GetTasks(w http.ResponseWriter, r *http.Request) {
@@ -144,4 +150,75 @@ func SetTaskCategory(w http.ResponseWriter, r *http.Request) {
 		log.Printf("encode tasks: %v", err)
 		return
 	}
+}
+
+func SetScheduleTask(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+
+	if err != nil || id <= 0 {
+		http.Error(w, "id must be a positive integer", http.StatusBadRequest)
+		return
+	}
+
+	var dur Durability
+
+	err = json.NewDecoder(r.Body).Decode(&dur)
+
+	if err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	task, err := repository.ScheduleTask(id, dur.StartAt, dur.EndAt)
+
+	if err == repository.ErrNoDurability {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err == repository.ErrStartAfterEnd {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err == repository.ErrTaskNotFound {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	err = json.NewEncoder(w).Encode(task)
+
+	if err != nil {
+		log.Printf("encode tasks: %v", err)
+		return
+	}
+}
+
+func UnscheduleTask(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+
+	if err != nil || id <= 0 {
+		http.Error(w, "id must be a positive integer", http.StatusBadRequest)
+		return
+	}
+
+	task, err := repository.UnscheduleTask(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	err = json.NewEncoder(w).Encode(task)
+
+	if err != nil {
+		log.Printf("encode tasks: %v", err)
+		return
+	}
+
 }

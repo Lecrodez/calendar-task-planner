@@ -1,27 +1,16 @@
 package main
 
 import (
-	handler "calendar-task-planner/internal/handlers"
-	"fmt"
 	"log"
 	"net/http"
+
+	handler "calendar-task-planner/internal/handlers"
+	"calendar-task-planner/internal/repository"
 )
 
 func main() {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "ok")
-	})
-
-	mux.HandleFunc("GET /tasks", handler.GetTasks)
-	mux.HandleFunc("POST /tasks", handler.CreateTasks)
-	mux.HandleFunc("DELETE /tasks/{id}", handler.DeleteTask)
-
-	mux.HandleFunc("PATCH /tasks/{id}", handler.CompleteTask)
-	mux.HandleFunc("PATCH /tasks/{id}/category", handler.SetTaskCategory)
-	mux.HandleFunc("PATCH /tasks/{id}/schedule", handler.SetScheduleTask)
-	mux.HandleFunc("DELETE /tasks/{id}/schedule", handler.UnscheduleTask)
+	store := repository.NewMemoryStore()
+	mux := handler.NewRouter(store)
 
 	log.Println("Starting server on: http://127.0.0.1:8080")
 

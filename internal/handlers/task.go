@@ -1,14 +1,19 @@
 package handler
 
 import (
-	model "calendar-task-planner/internal/models"
-	"calendar-task-planner/internal/repository"
 	"encoding/json"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
+
+	model "calendar-task-planner/internal/models"
+	"calendar-task-planner/internal/repository"
 )
+
+type taskHandler struct {
+	store *repository.MemoryStore
+}
 
 type Complete struct {
 	Completed *bool `json:"completed"`
@@ -23,10 +28,10 @@ type Durability struct {
 	EndAt   time.Time `json:"end_at"`
 }
 
-func GetTasks(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) GetTasks(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	tasks := repository.GetTasks()
+	tasks := h.store.GetTasks()
 
 	err := json.NewEncoder(w).Encode(tasks)
 	if err != nil {
@@ -34,7 +39,7 @@ func GetTasks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func CreateTasks(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request) {
 	task := model.Task{}
 
 	err := json.NewDecoder(r.Body).Decode(&task)
@@ -43,7 +48,7 @@ func CreateTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err = repository.CreateTask(task)
+	task, err = h.store.CreateTask(task)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -58,7 +63,7 @@ func CreateTasks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func DeleteTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -66,7 +71,7 @@ func DeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = repository.DeleteTask(id)
+	err = h.store.DeleteTask(id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -75,7 +80,7 @@ func DeleteTask(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func CompleteTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -97,7 +102,7 @@ func CompleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := repository.SetTaskCompleted(id, *completed.Completed)
+	task, err := h.store.SetTaskCompleted(id, *completed.Completed)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -113,7 +118,7 @@ func CompleteTask(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func SetTaskCategory(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) SetTaskCategory(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -130,7 +135,7 @@ func SetTaskCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := repository.SetTaskCategory(id, category.Category)
+	task, err := h.store.SetTaskCategory(id, category.Category)
 
 	if err == repository.ErrCategoryNotFound {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -152,7 +157,7 @@ func SetTaskCategory(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func SetScheduleTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) SetScheduleTask(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -169,7 +174,7 @@ func SetScheduleTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := repository.ScheduleTask(id, dur.StartAt, dur.EndAt)
+	task, err := h.store.ScheduleTask(id, dur.StartAt, dur.EndAt)
 
 	if err == repository.ErrNoDurability {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -197,7 +202,7 @@ func SetScheduleTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func UnscheduleTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) UnscheduleTask(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -205,7 +210,7 @@ func UnscheduleTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := repository.UnscheduleTask(id)
+	task, err := h.store.UnscheduleTask(id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return

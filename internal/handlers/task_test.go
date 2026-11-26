@@ -16,10 +16,9 @@ import (
 
 func TestDeleteTaskInvalidID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/tasks/0", nil)
-	req.SetPathValue("id", "0")
 
 	rec := httptest.NewRecorder()
-	DeleteTask(rec, req)
+	NewRouter(repository.NewMemoryStore()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("получили статус %d, ожидали %d", rec.Code, http.StatusBadRequest)
@@ -28,10 +27,9 @@ func TestDeleteTaskInvalidID(t *testing.T) {
 
 func TestDeleteTaskNonNumericID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/tasks/abc", nil)
-	req.SetPathValue("id", "abc")
 
 	rec := httptest.NewRecorder()
-	DeleteTask(rec, req)
+	NewRouter(repository.NewMemoryStore()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("получили статус %d, ожидали %d", rec.Code, http.StatusBadRequest)
@@ -53,8 +51,7 @@ func TestDoubleDelete(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /tasks", CreateTasks)
+	mux := NewRouter(repository.NewMemoryStore())
 	mux.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
@@ -72,7 +69,6 @@ func TestDoubleDelete(t *testing.T) {
 	if task.ID <= 0 {
 		t.Fatalf("получили неположительный ID %d", task.ID)
 	}
-	t.Cleanup(func() { _ = repository.DeleteTask(task.ID) })
 	if got := rec.Result().Header.Get("Content-Type"); got != "application/json" {
 		t.Errorf("получили Content-Type %q, ожидали application/json", got)
 	}
@@ -80,7 +76,6 @@ func TestDoubleDelete(t *testing.T) {
 		t.Errorf("получили название %q, ожидали %q", task.Title, title)
 	}
 
-	mux.HandleFunc("GET /tasks", GetTasks)
 	list := httptest.NewRecorder()
 	mux.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/tasks", nil))
 	if list.Code != http.StatusOK {
@@ -102,7 +97,6 @@ func TestDoubleDelete(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 
-	mux.HandleFunc("DELETE /tasks/{id}", DeleteTask)
 	mux.ServeHTTP(rec, deleteReq)
 
 	if rec.Body.Len() != 0 {
@@ -129,7 +123,7 @@ func TestDoubleDelete(t *testing.T) {
 
 func TestGetTasksEmpty(t *testing.T) {
 	rec := httptest.NewRecorder()
-	GetTasks(rec, httptest.NewRequest(http.MethodGet, "/tasks", nil))
+	NewRouter(repository.NewMemoryStore()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("получили статус %d, ожидали 200", rec.Code)
 	}
@@ -148,43 +142,43 @@ func TestCreateTasksBadRequest(t *testing.T) {
 	}{
 		{"malformed JSON", `{`, "invalid JSON"},
 		{"empty title", `{"title":"",` + start + `,` + end + `}`, "title is required"},
+		{"invalid category", `{"title":"Task","category":"unknown"}`, "category not found"},
 		{"missing start", `{"title":"Task",` + end + `}`, "start_at and end_at are required"},
 		{"missing end", `{"title":"Task",` + start + `}`, "start_at and end_at are required"},
+		{"zero start", `{"title":"Task","start_at":"0001-01-01T00:00:00Z",` + end + `}`, "start_at and end_at are required"},
 		{"end before start", `{"title":"Task",` + start + `,"end_at":"2026-11-12T17:00:00+05:00"}`, "end_at must be after start_at"},
 		{"end equals start", `{"title":"Task",` + start + `,"end_at":"2026-11-12T18:00:00+05:00"}`, "end_at must be after start_at"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			before := len(repository.GetTasks())
+			store := repository.NewMemoryStore()
 			req := httptest.NewRequest(http.MethodPost, "/tasks", strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
-			CreateTasks(rec, req)
+			NewRouter(store).ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
 				t.Errorf("получили статус %d, ожидали 400", rec.Code)
 			}
 			if got := strings.TrimSpace(rec.Body.String()); got != tt.want {
 				t.Errorf("получили сообщение %q, ожидали %q", got, tt.want)
 			}
-			if after := len(repository.GetTasks()); after != before {
-				t.Errorf("после отклонённого запроса число задач изменилось с %d до %d", before, after)
+			if count := len(store.GetTasks()); count != 0 {
+				t.Errorf("отклонённый запрос сохранил задачи: %d", count)
 			}
 		})
 	}
 }
 
 func TestCompleteTaskUpdatesBothValues(t *testing.T) {
+	store := repository.NewMemoryStore()
 	start := time.Date(2026, time.November, 12, 18, 0, 0, 0, time.UTC)
 	end := start.Add(time.Hour)
-	task, err := repository.CreateTask(model.Task{
+	task, err := store.CreateTask(model.Task{
 		Title: "Проверить статус задачи", StartAt: &start, EndAt: &end,
 	})
 	if err != nil {
 		t.Fatalf("создать задачу: %v", err)
 	}
-	t.Cleanup(func() { _ = repository.DeleteTask(task.ID) })
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("PATCH /tasks/{id}", CompleteTask)
+	mux := NewRouter(store)
 	path := fmt.Sprintf("/tasks/%d", task.ID)
 	for _, completed := range []bool{true, false} {
 		req := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(fmt.Sprintf(`{"completed":%t}`, completed)))
@@ -210,8 +204,7 @@ func TestCompleteTaskUpdatesBothValues(t *testing.T) {
 }
 
 func TestCompleteTaskRejectsInvalidRequests(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("PATCH /tasks/{id}", CompleteTask)
+	mux := NewRouter(repository.NewMemoryStore())
 	tests := []struct {
 		name string
 		path string

@@ -1,0 +1,134 @@
+package handler
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"calendar-task-planner/internal/auth"
+	model "calendar-task-planner/internal/models"
+	"calendar-task-planner/internal/repository"
+	"calendar-task-planner/internal/testdatabase"
+)
+
+func testTokens(t *testing.T, letter byte) *auth.Tokens {
+	t.Helper()
+	tokens, err := auth.NewTokens(bytes.Repeat([]byte{letter}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tokens
+}
+
+func newTaskTestStore(t *testing.T) *repository.PostgresStore {
+	t.Helper()
+	store := repository.NewPostgresStore(testdatabase.Open(t))
+	user, err := store.CreateUser(t.Context(), "owner@example.test", "Owner", "test-only")
+	if err != nil || user.ID != testOwnerID {
+		t.Fatalf("create task owner %d: %v", user.ID, err)
+	}
+	return store
+}
+
+func newTaskTestRouter(t *testing.T, store *repository.PostgresStore) http.Handler {
+	t.Helper()
+	tokens := testTokens(t, 'k')
+	router := NewRouter(store, store, tokens)
+	token, err := tokens.Issue(testOwnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+token)
+		router.ServeHTTP(w, r)
+	})
+}
+
+func TestRegistrationLoginAndTaskOwnership(t *testing.T) {
+	const password = "example password for tests"
+	store := repository.NewPostgresStore(testdatabase.Open(t))
+	tokens := testTokens(t, 'k')
+	router := NewRouter(store, store, tokens)
+	send := func(method, path, body, token string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: статус %d, ожидали %d", method, path, rec.Code, want)
+		}
+		return rec
+	}
+
+	type tokenResponse struct {
+		User        model.User `json:"user"`
+		AccessToken string     `json:"access_token"`
+	}
+	readToken := func(rec *httptest.ResponseRecorder) tokenResponse {
+		t.Helper()
+		var response tokenResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		id, err := tokens.Verify(response.AccessToken)
+		if err != nil || id != response.User.ID || id <= 0 {
+			t.Fatalf("токен не связан с пользователем %d: %v", response.User.ID, err)
+		}
+		if strings.Contains(rec.Body.String(), "password") || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("ответ раскрыл пароль или не запретил кеширование токена")
+		}
+		return response
+	}
+
+	send("GET", "/health", "", "", http.StatusOK)
+	send("GET", "/tasks", "", "", http.StatusUnauthorized)
+	send("POST", "/users", `{"email":"alice@example.test","username":"Alice","password":"tiny"}`, "", http.StatusBadRequest)
+	firstBody := fmt.Sprintf(`{"email":" Alice@EXAMPLE.TEST ","username":"Alice","password":%q}`, password)
+	first := readToken(send("POST", "/users", firstBody, "", http.StatusCreated))
+	_, hash, err := store.FindUserCredentials(t.Context(), first.User.Email)
+	if err != nil || first.User.Email != "alice@example.test" || !strings.HasPrefix(hash, "$argon2id$") {
+		t.Fatal("email не нормализован или пароль сохранён без Argon2id")
+	}
+	send("POST", "/users", firstBody, "", http.StatusConflict)
+	secondBody := fmt.Sprintf(`{"email":"bob@example.test","username":"Bob","password":%q}`, password)
+	second := readToken(send("POST", "/users", secondBody, "", http.StatusCreated))
+
+	wrongPassword := `{"email":"alice@example.test","password":"wrong"}`
+	missingUser := `{"email":"missing@example.test","password":"wrong"}`
+	wrong := send("POST", "/auth/login", wrongPassword, "", http.StatusUnauthorized)
+	missing := send("POST", "/auth/login", missingUser, "", http.StatusUnauthorized)
+	if wrong.Body.String() != missing.Body.String() {
+		t.Fatal("вход подсказывает, существует ли пользователь")
+	}
+	loginBody := fmt.Sprintf(`{"email":"ALICE@example.test","password":%q}`, password)
+	session := readToken(send("POST", "/auth/login", loginBody, "", http.StatusOK))
+	if session.User.ID != first.User.ID {
+		t.Fatal("вход вернул другого пользователя")
+	}
+
+	created := send("POST", "/tasks", fmt.Sprintf(`{"title":"Моя задача","owner_id":%d}`, second.User.ID), session.AccessToken, http.StatusCreated)
+	var task model.Task
+	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil || task.ID <= 0 {
+		t.Fatalf("задача не создана: %v", err)
+	}
+	other := send("GET", "/tasks", "", second.AccessToken, http.StatusOK)
+	if strings.TrimSpace(other.Body.String()) != "[]" {
+		t.Fatal("другому пользователю видна чужая задача")
+	}
+	path := fmt.Sprintf("/tasks/%d", task.ID)
+	send("PATCH", path, `{"completed":true}`, second.AccessToken, http.StatusNotFound)
+	send("DELETE", path, "", second.AccessToken, http.StatusNotFound)
+	badToken, err := testTokens(t, 'x').Issue(first.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("DELETE", path, "", badToken, http.StatusUnauthorized)
+	send("DELETE", path, "", session.AccessToken, http.StatusNoContent)
+}

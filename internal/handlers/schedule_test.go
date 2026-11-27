@@ -10,13 +10,12 @@ import (
 	"time"
 
 	model "calendar-task-planner/internal/models"
-	"calendar-task-planner/internal/repository"
 )
 
 const validSchedule = `{"start_at":"2026-11-26T18:00:00+05:00","end_at":"2026-11-26T19:00:00+05:00"}`
 
 func TestTaskScheduleLifecycle(t *testing.T) {
-	mux := NewRouter(repository.NewMemoryStore())
+	mux := newTaskTestRouter(t, newTaskTestStore(t))
 
 	request := func(method, path, body string, wantStatus int, out any) {
 		t.Helper()
@@ -83,10 +82,10 @@ func TestTaskScheduleLifecycle(t *testing.T) {
 }
 
 func TestTaskScheduleRejectsInvalidRequests(t *testing.T) {
-	store := repository.NewMemoryStore()
-	mux := NewRouter(store)
+	store := newTaskTestStore(t)
+	mux := newTaskTestRouter(t, store)
 
-	task, err := store.CreateTask(model.Task{Title: "Проверить даты"})
+	task, err := store.CreateTask(t.Context(), testOwnerID, model.Task{Title: "Проверить даты"})
 	if err != nil {
 		t.Fatalf("создать задачу: %v", err)
 	}
@@ -114,7 +113,11 @@ func TestTaskScheduleRejectsInvalidRequests(t *testing.T) {
 			}
 		})
 	}
-	for _, stored := range store.GetTasks() {
+	tasks, err := store.GetTasks(t.Context(), testOwnerID)
+	if err != nil {
+		t.Fatalf("прочитать задачи: %v", err)
+	}
+	for _, stored := range tasks {
 		if stored.ID == task.ID {
 			if stored.StartAt != nil || stored.EndAt != nil {
 				t.Errorf("отклонённые запросы изменили даты задачи: %+v", stored)

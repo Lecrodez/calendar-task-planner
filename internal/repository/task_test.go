@@ -6,7 +6,29 @@ import (
 	"time"
 
 	model "calendar-task-planner/internal/models"
+	"calendar-task-planner/internal/testdatabase"
 )
+
+const testOwnerID int64 = 1
+
+func newTaskTestStore(t *testing.T) *PostgresStore {
+	t.Helper()
+	store := NewPostgresStore(testdatabase.Open(t))
+	user, err := store.CreateUser(t.Context(), "owner@example.test", "Owner", "test-only")
+	if err != nil || user.ID != testOwnerID {
+		t.Fatalf("create task owner %d: %v", user.ID, err)
+	}
+	return store
+}
+
+func getTestTasks(t *testing.T, store *PostgresStore) []model.Task {
+	t.Helper()
+	tasks, err := store.GetTasks(t.Context(), testOwnerID)
+	if err != nil {
+		t.Fatalf("прочитать задачи: %v", err)
+	}
+	return tasks
+}
 
 func validTask() model.Task {
 	start := time.Date(2026, time.November, 12, 18, 0, 0, 0, time.UTC)
@@ -14,9 +36,9 @@ func validTask() model.Task {
 	return model.Task{Title: "Test task", StartAt: &start, EndAt: &end}
 }
 
-func createTestTask(t *testing.T, store *MemoryStore) model.Task {
+func createTestTask(t *testing.T, store *PostgresStore) model.Task {
 	t.Helper()
-	task, err := store.CreateTask(validTask())
+	task, err := store.CreateTask(t.Context(), testOwnerID, validTask())
 	if err != nil {
 		t.Fatalf("создать задачу: %v", err)
 	}
@@ -24,7 +46,7 @@ func createTestTask(t *testing.T, store *MemoryStore) model.Task {
 }
 
 func TestCreateTaskConcurrent(t *testing.T) {
-	store := NewMemoryStore()
+	store := newTaskTestStore(t)
 	const workers = 10
 	type result struct {
 		id  int64
@@ -35,7 +57,7 @@ func TestCreateTaskConcurrent(t *testing.T) {
 	for range workers {
 		go func() {
 			<-start
-			task, err := store.CreateTask(validTask())
+			task, err := store.CreateTask(t.Context(), testOwnerID, validTask())
 			results <- result{id: task.ID, err: err}
 		}()
 	}
@@ -55,7 +77,7 @@ func TestCreateTaskConcurrent(t *testing.T) {
 	}
 
 	stored := make(map[int64]int, workers)
-	for _, task := range store.GetTasks() {
+	for _, task := range getTestTasks(t, store) {
 		stored[task.ID]++
 	}
 	for id := range ids {
@@ -66,30 +88,30 @@ func TestCreateTaskConcurrent(t *testing.T) {
 }
 
 func TestGetTasksReturnsIndependentSnapshot(t *testing.T) {
-	store := NewMemoryStore()
+	store := newTaskTestStore(t)
 	first := createTestTask(t, store)
 	second := createTestTask(t, store)
-	snapshot := store.GetTasks()
+	snapshot := getTestTasks(t, store)
 	if len(snapshot) != 2 || snapshot[0].ID != first.ID || snapshot[1].ID != second.ID {
 		t.Fatalf("ожидали снимок с ID %d и %d, получили %+v", first.ID, second.ID, snapshot)
 	}
 
-	if err := store.DeleteTask(first.ID); err != nil {
+	if err := store.DeleteTask(t.Context(), testOwnerID, first.ID); err != nil {
 		t.Fatalf("удалить задачу: %v", err)
 	}
 	if snapshot[0].ID != first.ID || snapshot[1].ID != second.ID {
 		t.Errorf("удаление изменило ранее полученный снимок: %+v", snapshot)
 	}
-	remaining := store.GetTasks()
+	remaining := getTestTasks(t, store)
 	if len(remaining) != 1 || remaining[0].ID != second.ID {
 		t.Errorf("ожидали только задачу %d, получили %+v", second.ID, remaining)
 	}
 }
 
 func TestCreateTaskDoesNotReuseDeletedID(t *testing.T) {
-	store := NewMemoryStore()
+	store := newTaskTestStore(t)
 	first := createTestTask(t, store)
-	if err := store.DeleteTask(first.ID); err != nil {
+	if err := store.DeleteTask(t.Context(), testOwnerID, first.ID); err != nil {
 		t.Fatalf("удалить задачу: %v", err)
 	}
 
@@ -100,10 +122,10 @@ func TestCreateTaskDoesNotReuseDeletedID(t *testing.T) {
 }
 
 func TestSetTaskCompleted(t *testing.T) {
-	store := NewMemoryStore()
+	store := newTaskTestStore(t)
 	task := createTestTask(t, store)
 	for _, completed := range []bool{true, false} {
-		updated, err := store.SetTaskCompleted(task.ID, completed)
+		updated, err := store.SetTaskCompleted(t.Context(), testOwnerID, task.ID, completed)
 		if err != nil {
 			t.Fatalf("обновить задачу %d до completed=%t: %v", task.ID, completed, err)
 		}
@@ -112,7 +134,7 @@ func TestSetTaskCompleted(t *testing.T) {
 		if !reflect.DeepEqual(updated, want) {
 			t.Errorf("получили %+v, ожидали %+v", updated, want)
 		}
-		stored := store.GetTasks()
+		stored := getTestTasks(t, store)
 		if len(stored) != 1 || !reflect.DeepEqual(stored[0], want) {
 			t.Fatalf("ожидали в хранилище задачу %+v, получили %+v", want, stored)
 		}
@@ -120,21 +142,21 @@ func TestSetTaskCompleted(t *testing.T) {
 }
 
 func TestSetTaskCompletedMissingTask(t *testing.T) {
-	store := NewMemoryStore()
+	store := newTaskTestStore(t)
 	task := createTestTask(t, store)
-	if err := store.DeleteTask(task.ID); err != nil {
+	if err := store.DeleteTask(t.Context(), testOwnerID, task.ID); err != nil {
 		t.Fatalf("удалить задачу: %v", err)
 	}
-	if _, err := store.SetTaskCompleted(task.ID, true); err != ErrTaskNotFound {
+	if _, err := store.SetTaskCompleted(t.Context(), testOwnerID, task.ID, true); err != ErrTaskNotFound {
 		t.Errorf("получили ошибку %v, ожидали %v", err, ErrTaskNotFound)
 	}
 }
 
-func TestMemoryStoreCopiesDates(t *testing.T) {
-	store := NewMemoryStore()
+func TestPostgresTaskDatesArePersisted(t *testing.T) {
+	store := newTaskTestStore(t)
 	input := validTask()
 	wantStart, wantEnd := *input.StartAt, *input.EndAt
-	created, err := store.CreateTask(input)
+	created, err := store.CreateTask(t.Context(), testOwnerID, input)
 	if err != nil {
 		t.Fatalf("создать задачу: %v", err)
 	}
@@ -146,7 +168,7 @@ func TestMemoryStoreCopiesDates(t *testing.T) {
 		}
 		*task.StartAt = time.Time{}
 		*task.EndAt = time.Time{}
-		stored := store.GetTasks()
+		stored := getTestTasks(t, store)
 		if len(stored) != 1 || stored[0].StartAt == nil || stored[0].EndAt == nil ||
 			!stored[0].StartAt.Equal(wantStart) || !stored[0].EndAt.Equal(wantEnd) {
 			t.Fatalf("%s: изменение копии повлияло на хранилище: %+v", source, stored)
@@ -154,8 +176,8 @@ func TestMemoryStoreCopiesDates(t *testing.T) {
 	}
 	checkCopy("входная задача", input)
 	checkCopy("ответ CreateTask", created)
-	checkCopy("ответ GetTasks", store.GetTasks()[0])
-	updated, err := store.ScheduleTask(created.ID, wantStart, wantEnd)
+	checkCopy("ответ GetTasks", getTestTasks(t, store)[0])
+	updated, err := store.ScheduleTask(t.Context(), testOwnerID, created.ID, wantStart, wantEnd)
 	if err != nil {
 		t.Fatalf("запланировать задачу: %v", err)
 	}

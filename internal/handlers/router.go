@@ -4,21 +4,24 @@ import (
 	"fmt"
 	"net/http"
 
-	"calendar-task-planner/internal/repository"
+	"calendar-task-planner/internal/auth"
 )
 
-func NewRouter(store *repository.MemoryStore) *http.ServeMux {
+func NewRouter(store taskStore, users userStore, tokens *auth.Tokens) *http.ServeMux {
 	h := taskHandler{store: store}
+	accounts := authHandler{users: users, tokens: tokens}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
-	mux.HandleFunc("GET /tasks", h.GetTasks)
-	mux.HandleFunc("POST /tasks", h.CreateTasks)
-	mux.HandleFunc("DELETE /tasks/{id}", h.DeleteTask)
-	mux.HandleFunc("PATCH /tasks/{id}", h.CompleteTask)
-	mux.HandleFunc("PATCH /tasks/{id}/category", h.SetTaskCategory)
-	mux.HandleFunc("PATCH /tasks/{id}/schedule", h.SetScheduleTask)
-	mux.HandleFunc("DELETE /tasks/{id}/schedule", h.UnscheduleTask)
+	mux.HandleFunc("POST /users", accounts.register)
+	mux.HandleFunc("POST /auth/login", accounts.login)
+	mux.HandleFunc("GET /tasks", requireToken(tokens, h.GetTasks))
+	mux.HandleFunc("POST /tasks", requireToken(tokens, h.CreateTasks))
+	mux.HandleFunc("DELETE /tasks/{id}", requireToken(tokens, h.DeleteTask))
+	mux.HandleFunc("PATCH /tasks/{id}", requireToken(tokens, h.CompleteTask))
+	mux.HandleFunc("PATCH /tasks/{id}/category", requireToken(tokens, h.SetTaskCategory))
+	mux.HandleFunc("PATCH /tasks/{id}/schedule", requireToken(tokens, h.SetScheduleTask))
+	mux.HandleFunc("DELETE /tasks/{id}/schedule", requireToken(tokens, h.UnscheduleTask))
 	return mux
 }

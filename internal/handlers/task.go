@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -12,7 +14,17 @@ import (
 )
 
 type taskHandler struct {
-	store *repository.MemoryStore
+	store taskStore
+}
+
+type taskStore interface {
+	GetTasks(ctx context.Context, ownerID int64) ([]model.Task, error)
+	CreateTask(ctx context.Context, ownerID int64, task model.Task) (model.Task, error)
+	DeleteTask(ctx context.Context, ownerID, id int64) error
+	SetTaskCompleted(ctx context.Context, ownerID, id int64, completed bool) (model.Task, error)
+	SetTaskCategory(ctx context.Context, ownerID, id int64, category model.Category) (model.Task, error)
+	ScheduleTask(ctx context.Context, ownerID, id int64, startAt, endAt time.Time) (model.Task, error)
+	UnscheduleTask(ctx context.Context, ownerID, id int64) (model.Task, error)
 }
 
 type Complete struct {
@@ -20,7 +32,7 @@ type Complete struct {
 }
 
 type Category struct {
-	Category model.Category `json:"category"`
+	Category *model.Category `json:"category"`
 }
 
 type Durability struct {
@@ -28,18 +40,20 @@ type Durability struct {
 	EndAt   time.Time `json:"end_at"`
 }
 
-func (h taskHandler) GetTasks(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) GetTasks(w http.ResponseWriter, r *http.Request, ownerID int64) {
+	tasks, err := h.store.GetTasks(r.Context(), ownerID)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 
-	tasks := h.store.GetTasks()
-
-	err := json.NewEncoder(w).Encode(tasks)
-	if err != nil {
+	if err := json.NewEncoder(w).Encode(tasks); err != nil {
 		log.Printf("encode tasks: %v", err)
 	}
 }
 
-func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request, ownerID int64) {
 	task := model.Task{}
 
 	err := json.NewDecoder(r.Body).Decode(&task)
@@ -48,9 +62,9 @@ func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err = h.store.CreateTask(task)
+	task, err = h.store.CreateTask(r.Context(), ownerID, task)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeTaskError(w, err)
 		return
 	}
 
@@ -63,7 +77,7 @@ func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h taskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) DeleteTask(w http.ResponseWriter, r *http.Request, ownerID int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -71,16 +85,16 @@ func (h taskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.store.DeleteTask(id)
+	err = h.store.DeleteTask(r.Context(), ownerID, id)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		writeTaskError(w, err)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h taskHandler) CompleteTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) CompleteTask(w http.ResponseWriter, r *http.Request, ownerID int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -102,9 +116,9 @@ func (h taskHandler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.store.SetTaskCompleted(id, *completed.Completed)
+	task, err := h.store.SetTaskCompleted(r.Context(), ownerID, id, *completed.Completed)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		writeTaskError(w, err)
 		return
 	}
 
@@ -118,7 +132,7 @@ func (h taskHandler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func (h taskHandler) SetTaskCategory(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) SetTaskCategory(w http.ResponseWriter, r *http.Request, ownerID int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -135,15 +149,15 @@ func (h taskHandler) SetTaskCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.store.SetTaskCategory(id, category.Category)
-
-	if err == repository.ErrCategoryNotFound {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if category.Category == nil {
+		http.Error(w, "category is required", http.StatusBadRequest)
 		return
 	}
 
-	if err == repository.ErrTaskNotFound {
-		http.Error(w, err.Error(), http.StatusNotFound)
+	task, err := h.store.SetTaskCategory(r.Context(), ownerID, id, *category.Category)
+
+	if err != nil {
+		writeTaskError(w, err)
 		return
 	}
 
@@ -157,7 +171,7 @@ func (h taskHandler) SetTaskCategory(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h taskHandler) SetScheduleTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) SetScheduleTask(w http.ResponseWriter, r *http.Request, ownerID int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -174,20 +188,10 @@ func (h taskHandler) SetScheduleTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.store.ScheduleTask(id, dur.StartAt, dur.EndAt)
+	task, err := h.store.ScheduleTask(r.Context(), ownerID, id, dur.StartAt, dur.EndAt)
 
-	if err == repository.ErrNoDurability {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if err == repository.ErrStartAfterEnd {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if err == repository.ErrTaskNotFound {
-		http.Error(w, err.Error(), http.StatusNotFound)
+	if err != nil {
+		writeTaskError(w, err)
 		return
 	}
 
@@ -202,7 +206,7 @@ func (h taskHandler) SetScheduleTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h taskHandler) UnscheduleTask(w http.ResponseWriter, r *http.Request) {
+func (h taskHandler) UnscheduleTask(w http.ResponseWriter, r *http.Request, ownerID int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 
 	if err != nil || id <= 0 {
@@ -210,9 +214,9 @@ func (h taskHandler) UnscheduleTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.store.UnscheduleTask(id)
+	task, err := h.store.UnscheduleTask(r.Context(), ownerID, id)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		writeTaskError(w, err)
 		return
 	}
 
@@ -226,4 +230,17 @@ func (h taskHandler) UnscheduleTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+}
+
+func writeTaskError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, repository.ErrTaskNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, repository.ErrNoTitle), errors.Is(err, repository.ErrCategoryNotFound),
+		errors.Is(err, repository.ErrNoDurability), errors.Is(err, repository.ErrStartAfterEnd):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		log.Printf("task store: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
 }

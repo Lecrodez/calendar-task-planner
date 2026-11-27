@@ -1,0 +1,134 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	model "calendar-task-planner/internal/models"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrEmailTaken   = errors.New("email already in use")
+	ErrUserNotFound = errors.New("user not found")
+)
+
+type PostgresStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{pool: pool}
+}
+
+func (s *PostgresStore) CreateUser(ctx context.Context, email, username, passwordHash string) (model.User, error) {
+	var user model.User
+	err := s.pool.QueryRow(ctx, `INSERT INTO users (email, username, password_hash)
+		VALUES ($1, $2, $3)
+		RETURNING id, email, username`, email, username, passwordHash).Scan(&user.ID, &user.Email, &user.Username)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_key" {
+		return model.User{}, ErrEmailTaken
+	}
+	return user, err
+}
+
+func (s *PostgresStore) FindUserCredentials(ctx context.Context, email string) (model.User, string, error) {
+	var user model.User
+	var hash string
+	err := s.pool.QueryRow(ctx, `SELECT id, email, username, password_hash FROM users WHERE email = $1`, email).
+		Scan(&user.ID, &user.Email, &user.Username, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, "", ErrUserNotFound
+	}
+	return user, hash, err
+}
+
+const taskColumns = `id, title, description, COALESCE(category, ''), start_at, end_at, completed`
+
+func (s *PostgresStore) GetTasks(ctx context.Context, ownerID int64) ([]model.Task, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+taskColumns+` FROM tasks WHERE owner_id = $1 ORDER BY id`, ownerID)
+	if err != nil {
+		return nil, fmt.Errorf("list tasks: %w", err)
+	}
+	defer rows.Close()
+
+	tasks := make([]model.Task, 0)
+	for rows.Next() {
+		task, err := scanTask(rows)
+		if err != nil {
+			return nil, fmt.Errorf("read task: %w", err)
+		}
+		tasks = append(tasks, task)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list tasks: %w", err)
+	}
+	return tasks, nil
+}
+
+func (s *PostgresStore) CreateTask(ctx context.Context, ownerID int64, task model.Task) (model.Task, error) {
+	if err := validateTask(task); err != nil {
+		return model.Task{}, err
+	}
+	return s.writeTask(ctx, `INSERT INTO tasks (owner_id, title, description, category, start_at, end_at, completed)
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7)`,
+		ownerID, task.Title, task.Description, string(task.Category), task.StartAt, task.EndAt, task.Completed)
+}
+
+func (s *PostgresStore) DeleteTask(ctx context.Context, ownerID, id int64) error {
+	result, err := s.pool.Exec(ctx, `DELETE FROM tasks WHERE owner_id = $1 AND id = $2`, ownerID, id)
+	if err != nil {
+		return fmt.Errorf("delete task: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrTaskNotFound
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetTaskCompleted(ctx context.Context, ownerID, id int64, completed bool) (model.Task, error) {
+	return s.writeTask(ctx, `UPDATE tasks SET completed = $3 WHERE owner_id = $1 AND id = $2`, ownerID, id, completed)
+}
+
+func (s *PostgresStore) SetTaskCategory(ctx context.Context, ownerID, id int64, category model.Category) (model.Task, error) {
+	if category != "" && !validCategory(category) {
+		return model.Task{}, ErrCategoryNotFound
+	}
+	return s.writeTask(ctx, `UPDATE tasks SET category = NULLIF($3, '') WHERE owner_id = $1 AND id = $2`, ownerID, id, string(category))
+}
+
+func (s *PostgresStore) ScheduleTask(ctx context.Context, ownerID, id int64, startAt, endAt time.Time) (model.Task, error) {
+	if err := validateSchedule(startAt, endAt); err != nil {
+		return model.Task{}, err
+	}
+	return s.writeTask(ctx, `UPDATE tasks SET start_at = $3, end_at = $4 WHERE owner_id = $1 AND id = $2`, ownerID, id, startAt, endAt)
+}
+
+func (s *PostgresStore) UnscheduleTask(ctx context.Context, ownerID, id int64) (model.Task, error) {
+	return s.writeTask(ctx, `UPDATE tasks SET start_at = NULL, end_at = NULL WHERE owner_id = $1 AND id = $2`, ownerID, id)
+}
+
+func (s *PostgresStore) writeTask(ctx context.Context, query string, args ...any) (model.Task, error) {
+	task, err := scanTask(s.pool.QueryRow(ctx, query+` RETURNING `+taskColumns, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Task{}, ErrTaskNotFound
+	}
+	if err != nil {
+		return model.Task{}, fmt.Errorf("write task: %w", err)
+	}
+	return task, nil
+}
+
+func scanTask(row pgx.Row) (model.Task, error) {
+	var task model.Task
+	var category string
+	err := row.Scan(&task.ID, &task.Title, &task.Description, &category, &task.StartAt, &task.EndAt, &task.Completed)
+	task.Category = model.Category(category)
+	return task, err
+}

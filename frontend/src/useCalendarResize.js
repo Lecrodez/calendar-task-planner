@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { HOUR_HEIGHT, RESIZE_STEP, resizeEnd } from './calendar';
 
-export function useCalendarResize(scroll, onResize) {
+export function useCalendarResize(timeline, onResize) {
   const [draft, setDraft] = useState(null);
   const gesture = useRef(null);
   const frame = useRef(0);
@@ -9,7 +9,7 @@ export function useCalendarResize(scroll, onResize) {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   function update(current) {
-    const delta = current.y - current.startY + scroll.current.scrollTop - current.scrollTop;
+    const delta = current.y - current.startY + timeline.current.scrollTop - current.scrollTop;
     const minutes = Math.round(delta * 60 / HOUR_HEIGHT / RESIZE_STEP) * RESIZE_STEP;
     const end = resizeEnd(current.task, minutes);
     if (current.end !== end) {
@@ -20,17 +20,15 @@ export function useCalendarResize(scroll, onResize) {
 
   function scrollAtEdge() {
     const current = gesture.current;
-    const viewport = scroll.current;
+    const viewport = timeline.current;
     if (!current || !viewport) return;
-    const bounds = viewport.getBoundingClientRect();
-    const header = viewport.querySelector('.calendar-head');
-    const top = bounds.top + (header?.offsetHeight || 0);
-    const edge = 32;
-    if (current.moved) {
+    if (Math.abs(current.y - current.startY) >= 4) {
+      const bounds = viewport.getBoundingClientRect();
+      const headerBottom = viewport.querySelector('.calendar-head').getBoundingClientRect().bottom;
       const before = viewport.scrollTop;
-      if (current.y >= bounds.bottom - edge) viewport.scrollTop += 7;
-      else if (current.y <= top + edge) viewport.scrollTop -= 7;
-      if (before !== viewport.scrollTop) update(current);
+      if (current.y >= bounds.bottom - 28) viewport.scrollTop += 7;
+      else if (current.y <= headerBottom + 28) viewport.scrollTop -= 7;
+      if (viewport.scrollTop !== before) update(current);
     }
     frame.current = requestAnimationFrame(scrollAtEdge);
   }
@@ -39,10 +37,10 @@ export function useCalendarResize(scroll, onResize) {
     if (gesture.current || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     event.stopPropagation();
-    scroll.current.setPointerCapture(event.pointerId);
+    timeline.current.setPointerCapture(event.pointerId);
     gesture.current = {
       task, pointerId: event.pointerId, startY: event.clientY, y: event.clientY,
-      scrollTop: scroll.current.scrollTop, end: task.end_at, moved: false,
+      scrollTop: timeline.current.scrollTop, end: task.end_at,
     };
     frame.current = requestAnimationFrame(scrollAtEdge);
   }
@@ -51,7 +49,6 @@ export function useCalendarResize(scroll, onResize) {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
     current.y = event.clientY;
-    current.moved ||= Math.abs(current.y - current.startY) >= 4;
     update(current);
   }
 
@@ -61,7 +58,7 @@ export function useCalendarResize(scroll, onResize) {
     if (save) move(event);
     gesture.current = null;
     cancelAnimationFrame(frame.current);
-    if (scroll.current.hasPointerCapture(event.pointerId)) scroll.current.releasePointerCapture(event.pointerId);
+    if (timeline.current.hasPointerCapture(event.pointerId)) timeline.current.releasePointerCapture(event.pointerId);
 
     if (!save || current.end === current.task.end_at) {
       setDraft(null);

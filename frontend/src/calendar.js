@@ -1,5 +1,5 @@
-export const HOUR_HEIGHT = 58;
 export const DAY_MINUTES = 24 * 60;
+export const HOUR_HEIGHT = 58;
 export const RESIZE_STEP = 15;
 const MAX_DURATION = 7 * DAY_MINUTES;
 export const CATEGORIES = [
@@ -70,7 +70,8 @@ export function dayEvents(tasks, day) {
     if (!(start < next && end > day)) continue;
     const from = start < day ? 0 : minuteOfDay(start);
     const to = end >= next ? DAY_MINUTES : minuteOfDay(end);
-    events.push({ task, from, to: Math.max(from + 1, to), label: timeLabel(from) + '–' + timeLabel(to) });
+    events.push({ task, from, to: Math.max(from + 1, to),
+      endsHere: end <= next, label: timeLabel(from) + '–' + timeLabel(to) });
   }
   events.sort((a, b) => a.from - b.from || b.to - a.to);
 
@@ -84,7 +85,7 @@ export function dayEvents(tasks, day) {
     lanes = [];
   }
   for (const event of events) {
-    const visibleEnd = Math.max(event.to, event.from + 48);
+    const visibleEnd = Math.max(event.to, event.from + Math.ceil(30 * 60 / HOUR_HEIGHT));
     if (event.from >= groupEnd) {
       finishGroup();
       groupEnd = visibleEnd;

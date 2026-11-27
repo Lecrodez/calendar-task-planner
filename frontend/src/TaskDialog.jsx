@@ -2,9 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { atTime, CATEGORIES, durationOf, localDate, minuteOfDay, schedule, timeLabel } from './calendar';
 
-export function TaskDialog({ task, initialDate, onClose, onSave, onDelete }) {
+export function TaskDialog({ task, copyOf, initialDate, onClose, onSave, onDelete, onDuplicate }) {
   const dialog = useRef(null);
-  const startingTime = task?.start_at ? new Date(task.start_at) : null;
+  const source = task || copyOf;
+  const startingTime = source?.start_at ? new Date(source.start_at) : null;
+  const initialSchedule = {
+    date: localDate(startingTime || initialDate),
+    time: startingTime ? timeLabel(minuteOfDay(startingTime)) : '09:00',
+    duration: durationOf(source || {}),
+  };
   const [scheduled, setScheduled] = useState(Boolean(startingTime));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -21,16 +27,23 @@ export function TaskDialog({ task, initialDate, onClose, onSave, onDelete }) {
     const form = new FormData(event.currentTarget);
     const values = { category: form.get('category'), interval: null };
     if (!task) {
-      values.title = form.get('title').trim();
-      values.description = form.get('description').trim();
-      if (!values.title) {
+      const title = form.get('title');
+      const description = form.get('description');
+      values.title = copyOf?.title === title ? title : title.trim();
+      values.description = copyOf?.description === description ? description : description.trim();
+      if (!values.title.trim()) {
         setError('Введи название задачи.');
         return;
       }
     }
     if (scheduled) {
       try {
-        values.interval = schedule(atTime(form.get('date'), form.get('time')), Number(form.get('duration')));
+        const date = form.get('date');
+        const time = form.get('time');
+        const duration = Number(form.get('duration'));
+        const sameSchedule = startingTime && source.end_at &&
+          date === initialSchedule.date && time === initialSchedule.time && duration === initialSchedule.duration;
+        values.interval = sameSchedule ? { start_at: source.start_at, end_at: source.end_at } : schedule(atTime(date, time), duration);
       } catch (failure) {
         setError(failure.message);
         return;
@@ -65,31 +78,33 @@ export function TaskDialog({ task, initialDate, onClose, onSave, onDelete }) {
       onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <form className="form task-form" onSubmit={save}>
         <div className="dialog-heading">
-          <h2 id="dialog-title">{task?.title || 'Новая задача'}</h2>
+          <h2 id="dialog-title">{task?.title || (copyOf ? 'Копия задачи' : 'Новая задача')}</h2>
           <button type="button" className="button icon-only quiet" aria-label="Закрыть" disabled={busy} onClick={onClose}><X size={19} /></button>
         </div>
         {!task && <>
-          <label>Название<input name="title" maxLength={180} placeholder="Что нужно сделать?" required autoFocus /></label>
-          <label>Описание<textarea name="description" rows={3} maxLength={2000} placeholder="Необязательно" /></label>
+          <label>Название<input name="title" defaultValue={copyOf?.title} maxLength={180} placeholder="Что нужно сделать?" required autoFocus /></label>
+          <label>Описание<textarea name="description" defaultValue={copyOf?.description} rows={3} maxLength={2000} placeholder="Необязательно" /></label>
         </>}
         {task?.description && <p className="task-description">{task.description}</p>}
-        <label>Категория<select name="category" defaultValue={task?.category || ''}>
+        <label>Категория<select name="category" defaultValue={source?.category || ''}>
           {CATEGORIES.map((category) => <option key={category.key} value={category.key}>{category.key ? category.title : 'Без категории'}</option>)}
         </select></label>
         <label className="check-field"><input type="checkbox" checked={scheduled} onChange={(event) => setScheduled(event.target.checked)} /> Добавить в календарь</label>
         <div className="schedule-fields" hidden={!scheduled}>
-          <label>Дата<input name="date" type="date" defaultValue={localDate(startingTime || initialDate)} required={scheduled} /></label>
-          <label>Время<input name="time" type="time" defaultValue={startingTime ? timeLabel(minuteOfDay(startingTime)) : '09:00'} required={scheduled} /></label>
-          <label>Длительность, мин<input name="duration" type="number" min={1} max={10080} defaultValue={durationOf(task || {})} required={scheduled} /></label>
+          <label>Дата<input name="date" type="date" defaultValue={initialSchedule.date} required={scheduled} /></label>
+          <label>Время<input name="time" type="time" defaultValue={initialSchedule.time} required={scheduled} /></label>
+          <label>Длительность, мин<input name="duration" type="number" min={1} max={Math.max(10080, initialSchedule.duration)}
+            defaultValue={initialSchedule.duration} required={scheduled} /></label>
         </div>
         {error && <p className="form-error" role="alert">{error}</p>}
         {confirmDelete && <p className="form-error" role="alert">Удалить задачу окончательно?</p>}
         <div className="dialog-actions">
           {task && <button type="button" className="button quiet danger" disabled={busy}
             onClick={confirmDelete ? remove : () => setConfirmDelete(true)}>{confirmDelete ? 'Да, удалить' : 'Удалить'}</button>}
+          {task && !confirmDelete && <button type="button" className="button quiet" disabled={busy} onClick={onDuplicate}>Дублировать</button>}
           <button type={confirmDelete ? 'button' : 'submit'} className="button primary" disabled={busy}
             onClick={confirmDelete ? () => setConfirmDelete(false) : undefined}>
-            {busy ? 'Подожди…' : confirmDelete ? 'Отмена' : task ? 'Сохранить' : 'Создать'}
+            {busy ? 'Подожди…' : confirmDelete ? 'Отмена' : task ? 'Сохранить' : copyOf ? 'Создать копию' : 'Создать'}
           </button>
         </div>
       </form>

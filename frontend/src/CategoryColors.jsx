@@ -8,7 +8,7 @@ const hexColor = /^#[0-9a-f]{6}$/i;
 export function categoryStyle(category, colors) {
   const tint = colors?.[category];
   if (!tint) return undefined;
-  return { '--tone': tint, '--event-bg': 'color-mix(in srgb, ' + tint + ' 30%, #201b2b)' };
+  return { '--tone': tint };
 }
 
 export function CategoryColors({ colors, onApply, onClose }) {

@@ -2,23 +2,43 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import {
   DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors,
 } from '@dnd-kit/core';
-import { CalendarDays, Check, GripVertical, Inbox, Layers3, Palette, Plus } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, GripVertical, Palette, Plus } from 'lucide-react';
 import { request } from './api';
 import {
   atTime, capitalize, CATEGORIES, categoryFor, DAY_MINUTES, dayEvents, dayStart, durationOf, HOUR_HEIGHT,
-  localDate, minuteOfDay, schedule, shiftDay, shortDate, timeLabel, titleDate, weekday, zoneLabel,
+  localDate, minuteOfDay, schedule, shiftDay, shortDate, timeLabel, titleDate, weekday,
 } from './calendar';
 import { TaskDialog } from './TaskDialog';
 import { CategoryColors, categoryStyle } from './CategoryColors';
 import { useCalendarResize } from './useCalendarResize';
 
-function visibleDropTargets(arguments_) {
-  const hits = pointerWithin(arguments_);
-  const y = arguments_.pointerCoordinates?.y;
-  if (y === undefined || !hits.some(({ id }) => String(id).startsWith('day:'))) return hits;
-  const header = document.querySelector('.calendar-head')?.getBoundingClientRect();
-  const scroll = document.querySelector('.calendar-scroll')?.getBoundingClientRect();
-  return hits.filter(({ id }) => !String(id).startsWith('day:') || (header && scroll && y >= header.bottom && y < scroll.bottom));
+const compactQuery = '(max-width: 800px), (max-height: 630px)';
+const minuteOffset = (minute) => minute * HOUR_HEIGHT / 60;
+
+function visibleDropTargets(args) {
+  const hits = pointerWithin(args);
+  const y = args.pointerCoordinates?.y;
+  if (y === undefined || hits.length === 0) return hits;
+  const timeline = document.querySelector('.calendar-scroll:not([hidden])');
+  const header = timeline?.querySelector('.calendar-head');
+  const list = document.querySelector('.categories')?.getBoundingClientRect();
+  return hits.filter(({ id }) => {
+    if (String(id).startsWith('day:')) {
+      return header && y >= header.getBoundingClientRect().bottom && y < timeline.getBoundingClientRect().bottom;
+    }
+    return list && y >= list.top && y < list.bottom;
+  });
+}
+
+function useCompactLayout() {
+  const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches);
+  useEffect(() => {
+    const query = matchMedia(compactQuery);
+    const update = () => setCompact(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return compact;
 }
 
 function TaskCard({ task, lane, label, style, colors, busy, onOpen, onComplete, resize }) {
@@ -27,7 +47,7 @@ function TaskCard({ task, lane, label, style, colors, busy, onOpen, onComplete, 
     data: { task },
     disabled: busy,
   });
-  const event = lane !== 'list';
+  const event = Boolean(style);
 
   return (
     <article ref={drag.setNodeRef} style={{ ...style, ...categoryStyle(task.category, colors) }} data-task={task.id}
@@ -54,111 +74,120 @@ function TaskCard({ task, lane, label, style, colors, busy, onOpen, onComplete, 
   );
 }
 
-function TaskZone({ category, tasks, inbox = false, colors, busy, onOpen, onComplete, onCreate, loading }) {
+function TaskZone({ category, tasks, colors, busy, onOpen, onComplete, loading }) {
   const drop = useDroppable({ id: 'zone:' + category.key, data: { kind: 'zone', category: category.key } });
   const cards = tasks.map((task) => <TaskCard key={task.id} task={task} lane="list" colors={colors}
     busy={busy.has(task.id)} onOpen={onOpen} onComplete={onComplete} />);
 
-  if (inbox) {
-    return (
-      <section className={'panel inbox-panel' + (drop.isOver ? ' drop-active' : '')}
-        ref={drop.setNodeRef} aria-labelledby="inbox-heading" data-zone="inbox">
-        <div className="section-heading">
-          <span className="section-icon"><Inbox size={17} aria-hidden="true" /></span>
-          <h2 id="inbox-heading">Входящие</h2>
-          <span className="counter">{tasks.length}</span>
-        </div>
-        <button type="button" className="button primary wide" disabled={loading} onClick={onCreate}>
-          <Plus size={18} aria-hidden="true" /> Создать задачу
-        </button>
-        <div className="task-list">
-          {cards.length ? cards : <p className="empty-inbox">{loading ? 'Загружаем задачи…' : 'Здесь будут задачи без категории и даты'}</p>}
-        </div>
-      </section>
-    );
-  }
-
   return (
     <section ref={drop.setNodeRef} className={'category' + (drop.isOver ? ' drop-active' : '')}
-      data-tone={category.color} data-zone={category.key} aria-label={category.title} style={categoryStyle(category.key, colors)}>
-      <div className="category-heading"><span className="category-dot" /><h3>{category.title}</h3><span className="counter">{tasks.length}</span></div>
-      <div className="task-list">{cards.length ? cards : <div className="empty-category" aria-hidden="true" />}</div>
+      data-tone={category.color} data-zone={category.key || 'inbox'} aria-label={category.title} style={categoryStyle(category.key, colors)}>
+      <div className="category-heading">
+        <span className="category-dot" /><h3>{category.title}</h3><span className="counter" aria-label={tasks.length + ' задач'}>{tasks.length}</span>
+      </div>
+      <div className="task-list" tabIndex={cards.length ? 0 : undefined}
+        aria-label={cards.length ? 'Карточки: ' + category.title : undefined} role={cards.length ? 'region' : undefined}>
+        {cards.length ? cards : <p className="empty-category">{loading ? 'Загрузка…' : 'Нет задач'}</p>}
+      </div>
     </section>
   );
 }
 
-function CalendarDay({ day, tasks, colors, busy, onOpen, onComplete, preview, now, resize }) {
+function CalendarDay({ day, events, colors, busy, onOpen, onComplete, preview, now, resize, laneLimit }) {
   const key = localDate(day);
   const drop = useDroppable({ id: 'day:' + key, data: { kind: 'day', date: key } });
   const isToday = key === localDate(now);
-  const events = dayEvents(tasks, day);
-  const tomorrow = shiftDay(day, 1);
+  const nowAt = minuteOfDay(now);
 
   return (
     <div ref={drop.setNodeRef} id={'day-' + key} className={'day-column' + (drop.isOver ? ' day-target' : '')}
       data-day={key} aria-label={titleDate.format(day)}>
-      {isToday && <span className="now-marker" aria-hidden="true" style={{ top: minuteOfDay(now) * HOUR_HEIGHT / 60 }} />}
-      {events.map(({ task, from, to, label, lane, columns }) => <TaskCard key={task.id} task={task} lane={key} label={label}
+      {isToday && <span className="now-marker" aria-hidden="true" style={{ top: minuteOffset(nowAt) }} />}
+      {events.filter(({ lane }) => lane < laneLimit).map(({ task, from, to, label, lane, columns, endsHere }) => <TaskCard key={task.id} task={task} lane={key} label={label}
         colors={colors} busy={busy.has(task.id)} onOpen={onOpen} onComplete={onComplete}
-        resize={new Date(task.end_at) <= tomorrow ? resize : undefined}
-        style={{ top: from * HOUR_HEIGHT / 60 + 2, height: Math.max(44, (to - from) * HOUR_HEIGHT / 60 - 4),
-          left: 'calc(' + (lane * 100 / columns) + '% + 5px)', width: 'calc(' + (100 / columns) + '% - 10px)' }} />)}
-      {preview?.date === key && <span className="time-drop-preview" style={{ top: preview.minutes * HOUR_HEIGHT / 60 }}>
+        resize={endsHere ? resize : undefined}
+        style={{ top: Math.min(minuteOffset(from) + 2, minuteOffset(DAY_MINUTES) - 30), height: Math.max(30, minuteOffset(to - from) - 3),
+          left: `calc(${lane * 100 / Math.min(columns, laneLimit)}% + 3px)`,
+          width: `calc(${100 / Math.min(columns, laneLimit)}% - 6px)` }} />)}
+      {preview?.date === key && <span className="time-drop-preview" style={{ top: minuteOffset(preview.minutes) }}>
         {timeLabel(preview.minutes)}
       </span>}
     </div>
   );
 }
 
-function Calendar({ days, now, tasks, colors, busy, preview, onOpen, onComplete, onResize, setDay }) {
-  const scroll = useRef(null);
-  const resize = useCalendarResize(scroll, onResize);
+function Agenda({ days, tasks, colors, busy, onOpen, onComplete }) {
+  const events = days.flatMap((day) => dayEvents(tasks, day).map((event) => ({ ...event, day })));
+  return <div className="agenda" tabIndex={0} role="region" aria-label="Задачи по времени">
+    <div className="task-list">
+      {events.map(({ task, label, day }) => (
+        <TaskCard key={localDate(day) + task.id} task={task} lane={'agenda:' + localDate(day)} label={shortDate.format(day) + ', ' + label}
+          colors={colors} busy={busy.has(task.id)} onOpen={onOpen} onComplete={onComplete} />
+      ))}
+      {!events.length && <p className="empty-category">На эти даты нет задач</p>}
+    </div>
+  </div>;
+}
+
+function Calendar({ days, now, tasks, colors, busy, preview, onOpen, onComplete, onResize, setDay, focus, focusTime, hidden }) {
+  const timeline = useRef(null);
+  const appliedFocus = useRef(null);
+  const resize = useCalendarResize(timeline, onResize);
+  const [agenda, setAgenda] = useState(false);
+  useLayoutEffect(() => {
+    if (hidden || agenda || appliedFocus.current === focus) return;
+    timeline.current.scrollTop = minuteOffset(focus.minute);
+    appliedFocus.current = focus;
+  }, [agenda, focus, hidden]);
   const visibleTasks = resize.draft
     ? tasks.map((task) => task.id === resize.draft.id ? { ...task, end_at: resize.draft.end_at } : task)
     : tasks;
-  useLayoutEffect(() => { scroll.current.scrollTop = 8 * HOUR_HEIGHT; }, []);
-  const period = shortDate.format(days[0]) + ' — ' + shortDate.format(days[2]);
+  const periods = days.map((day) => dayEvents(visibleTasks, day));
+  const laneLimit = 2;
 
   return (
-    <section className="panel calendar" aria-labelledby="calendar-heading">
+    <section className="panel calendar" aria-labelledby="calendar-heading" hidden={hidden}
+      style={{ '--days': days.length, '--hour': HOUR_HEIGHT + 'px' }}>
       <header className="calendar-toolbar">
-        <div className="calendar-title">
-          <span className="section-icon"><CalendarDays size={18} aria-hidden="true" /></span>
-          <div><h2 id="calendar-heading">Календарь</h2><p className="muted" aria-live="polite">{period}</p></div>
-        </div>
+        <h2 id="calendar-heading">Календарь</h2>
         <nav className="calendar-nav" aria-label="Период календаря">
-          <button className="button quiet" type="button" onClick={() => setDay(shiftDay(days[0], -3))}>Раньше</button>
+          <button className="button quiet icon-only" type="button" aria-label="Предыдущие даты"
+            onClick={() => setDay(shiftDay(days[0], -days.length))}><ChevronLeft size={18} aria-hidden="true" /></button>
           <button className="button quiet today-button" type="button" onClick={() => {
-            setDay(dayStart(new Date()));
-            scroll.current.scrollTop = 8 * HOUR_HEIGHT;
+            const today = new Date();
+            setDay(dayStart(today));
+            focusTime(minuteOfDay(today) - 60);
           }}>Сегодня</button>
-          <button className="button quiet" type="button" onClick={() => setDay(shiftDay(days[0], 3))}>Позже</button>
+          <button className="button quiet icon-only" type="button" aria-label="Следующие даты"
+            onClick={() => setDay(shiftDay(days[0], days.length))}><ChevronRight size={18} aria-hidden="true" /></button>
         </nav>
       </header>
-      <div className={'calendar-scroll' + (resize.draft ? ' is-resizing' : '')} ref={scroll}
-        tabIndex={0} aria-label="Расписание по часам" {...resize.handlers}>
-        <div className="calendar-grid">
-          <div className="calendar-head">
-            <div className="timezone" title="Часовой пояс браузера">{zoneLabel}</div>
-            {days.map((day) => {
-              const today = localDate(day) === localDate(now);
-              return <div className={'day-heading' + (today ? ' is-today' : '')} key={localDate(day)}>
-                <strong>{capitalize(weekday.format(day))}</strong><span>{shortDate.format(day)}{today && <i aria-label="Сегодня" />}</span>
-              </div>;
-            })}
+      <div className="calendar-options">
+        <span className="muted">{days.length === 1 ? shortDate.format(days[0]) : shortDate.format(days[0]) + ' — ' + shortDate.format(days.at(-1))}</span>
+        <button type="button" className="button quiet" aria-pressed={agenda} onClick={() => setAgenda(!agenda)}>Список</button>
+      </div>
+      <div className={'calendar-scroll' + (resize.draft ? ' is-resizing' : '')} ref={timeline} hidden={agenda}
+        tabIndex={0} role="region" aria-label="Расписание по часам" {...resize.handlers}>
+        <div className="calendar-head">
+        <span aria-hidden="true" />
+          {days.map((day, index) => {
+            const today = localDate(day) === localDate(now);
+            const more = periods[index].filter(({ lane }) => lane >= laneLimit).length;
+            return <div className={'day-heading' + (today ? ' is-today' : '')} key={localDate(day)} aria-current={today ? 'date' : undefined}>
+              <strong>{shortDate.format(day)}</strong> <span>{capitalize(weekday.format(day))}</span>
+              {more > 0 && <button type="button" className="button quiet" onClick={() => setAgenda(true)} aria-label={'Открыть список, ещё задач: ' + more}>+{more}</button>}
+            </div>;
+          })}
+        </div>
+        <div className="calendar-body">
+          <div className="hours" aria-hidden="true">
+            {Array.from({ length: 24 }, (_, hour) => <span key={hour} style={{ top: hour * HOUR_HEIGHT }}>{timeLabel(hour * 60)}</span>)}
           </div>
-          <div className="calendar-body">
-            <div className="hours" aria-hidden="true">
-              {Array.from({ length: 24 }, (_, hour) => <span key={hour} style={{ top: HOUR_HEIGHT * hour }}>{timeLabel(hour * 60)}</span>)}
-            </div>
-            {days.map((day) => <CalendarDay key={localDate(day)} day={day} tasks={visibleTasks} colors={colors} busy={busy}
-              onOpen={onOpen} onComplete={onComplete} preview={preview} now={now} resize={resize} />)}
-          </div>
+          {days.map((day, index) => <CalendarDay key={localDate(day)} day={day} events={periods[index]} colors={colors} busy={busy}
+            onOpen={onOpen} onComplete={onComplete} preview={preview} now={now} resize={resize} laneLimit={laneLimit} />)}
         </div>
       </div>
-      <footer className="calendar-footer"><GripVertical size={15} aria-hidden="true" />
-        <span>Перетащи задачу, чтобы сменить время. Потяни за нижний край, чтобы изменить длительность.</span>
-      </footer>
+      {agenda && <Agenda key={localDate(days[0])} days={days} tasks={tasks} colors={colors} busy={busy} onOpen={onOpen} onComplete={onComplete} />}
     </section>
   );
 }
@@ -167,6 +196,9 @@ export function Planner({ token, onExpired }) {
   const [tasks, setTasks] = useState([]);
   const [now, setNow] = useState(new Date());
   const [firstDay, setFirstDay] = useState(() => dayStart(new Date()));
+  const [focus, setFocus] = useState({ minute: 8 * 60 });
+  const [view, setView] = useState('calendar');
+  const compact = useCompactLayout();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(new Set());
@@ -180,14 +212,14 @@ export function Planner({ token, onExpired }) {
   const toastTimer = useRef(null);
   const point = useRef(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-  const days = [firstDay, shiftDay(firstDay, 1), shiftDay(firstDay, 2)];
+  const days = compact ? [firstDay] : [firstDay, shiftDay(firstDay, 1), shiftDay(firstDay, 2)];
   const editing = dialog?.id ? tasks.find((task) => task.id === dialog.id) : null;
 
   const call = useCallback(async (path, options = {}) => {
     try {
       return await request(path, { ...options, token });
     } catch (failure) {
-      if (failure.status === 401) onExpired();
+      if (failure.status === 401) onExpired(token);
       throw failure;
     }
   }, [token, onExpired]);
@@ -267,6 +299,10 @@ export function Planner({ token, onExpired }) {
     setDialog({ id });
   }
 
+  function focusTime(minute) {
+    setFocus({ minute: Math.max(0, minute) });
+  }
+
   async function save(values) {
     if (!editing) {
       upsert(await call('/tasks', { method: 'POST', body: {
@@ -288,10 +324,13 @@ export function Planner({ token, onExpired }) {
       });
     }
     if (values.interval) {
-      const date = dayStart(new Date(values.interval.start_at));
-      if (date < firstDay || date >= shiftDay(firstDay, 3)) setFirstDay(date);
+      const begins = new Date(values.interval.start_at);
+      const date = dayStart(begins);
+      if (date < firstDay || date >= shiftDay(firstDay, days.length)) setFirstDay(date);
+      focusTime(minuteOfDay(begins) - 30);
+      setView('calendar');
     }
-    notify(editing ? 'Задача обновлена' : 'Задача создана');
+    notify(editing ? 'Задача обновлена' : dialog.copyOf ? 'Копия создана' : 'Задача создана');
   }
 
   function remove() {
@@ -306,7 +345,8 @@ export function Planner({ token, onExpired }) {
     const column = document.getElementById('day-' + date);
     if (!column) return 0;
     const y = point.current?.y ?? (event.activatorEvent.clientY + event.delta.y);
-    const minute = Math.floor((y - column.getBoundingClientRect().top) * 60 / HOUR_HEIGHT / 15) * 15;
+    const bounds = column.getBoundingClientRect();
+    const minute = Math.floor((y - bounds.top) * 60 / HOUR_HEIGHT / 15) * 15;
     return Math.max(0, Math.min(DAY_MINUTES - 15, minute));
   }
 
@@ -350,7 +390,15 @@ export function Planner({ token, onExpired }) {
 
   return (
     <main className="shell planner">
-      <div className="page-title"><div><h1>Планировщик</h1><p className="muted">{capitalize(titleDate.format(now))}</p></div></div>
+      <div className="page-title"><h1>Планировщик</h1>
+        <button type="button" className="button primary" disabled={loading} onClick={() => setDialog({ id: null })}>
+          <Plus size={17} aria-hidden="true" /> Создать задачу
+        </button>
+      </div>
+      {compact && <nav className="view-switch switcher" aria-label="Разделы планировщика">
+        <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Задачи</button>
+        <button type="button" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>Календарь</button>
+      </nav>}
       {loadError && <div className="notice" role="alert">
         <span>{loadError}</span><button type="button" className="button quiet" onClick={() => load()}>Повторить</button>
       </div>}
@@ -361,23 +409,23 @@ export function Planner({ token, onExpired }) {
         setActiveTask(null); setPreview(null);
       }} onDragEnd={endDrag}>
         <div className="board" aria-busy={loading}>
-          <aside className="sidebar" aria-label="Список задач">
-            <TaskZone category={CATEGORIES[0]} tasks={unscheduled.filter((task) => !task.category)} inbox
-              loading={loading} onCreate={() => setDialog({ id: null })} {...dropProps} />
-            <section className="panel category-panel" aria-labelledby="categories-heading">
+          <aside className="panel sidebar" aria-label="Список задач" hidden={compact && view !== 'tasks'}>
               <div className="section-heading">
-                <span className="section-icon"><Layers3 size={17} aria-hidden="true" /></span>
-                <h2 id="categories-heading">Приоритеты</h2>
+                <h2>Задачи</h2>
                 <button type="button" className="button quiet icon-only colors-button" aria-label="Цвета категорий"
                   title="Цвета категорий" onClick={() => setColorsDialog(true)}><Palette size={17} aria-hidden="true" /></button>
               </div>
-              <div className="categories">
-                {CATEGORIES.slice(1).map((category) => <TaskZone key={category.key} category={category}
-                  tasks={unscheduled.filter((task) => task.category === category.key)} {...dropProps} />)}
+              <div className="categories" tabIndex={0} role="region" aria-label="Карточки задач">
+                <TaskZone category={CATEGORIES[0]} tasks={unscheduled.filter((task) => !task.category)}
+                  loading={loading} {...dropProps} />
+                <div className="priority-matrix" role="group" aria-label="Матрица приоритетов">
+                  {CATEGORIES.slice(1).map((item) => <TaskZone key={item.key} category={item}
+                    tasks={unscheduled.filter((task) => task.category === item.key)} loading={loading} {...dropProps} />)}
+                </div>
               </div>
-            </section>
           </aside>
-          <Calendar days={days} now={now} tasks={tasks} preview={preview} setDay={setFirstDay} onResize={resizeTask} {...dropProps} />
+          <Calendar days={days} now={now} tasks={tasks} preview={preview} hidden={compact && view !== 'calendar'}
+            setDay={setFirstDay} focus={focus} focusTime={focusTime} onResize={resizeTask} {...dropProps} />
         </div>
         <DragOverlay dropAnimation={null}>
           {activeTask && <div className="drag-ghost" data-tone={categoryFor(activeTask.category).color}
@@ -386,7 +434,8 @@ export function Planner({ token, onExpired }) {
           </div>}
         </DragOverlay>
       </DndContext>
-      {dialog && (!dialog.id || editing) && <TaskDialog key={dialog.id || 'new'} task={editing} initialDate={firstDay}
+      {dialog && (!dialog.id || editing) && <TaskDialog key={dialog.copyOf ? 'copy-' + dialog.copyOf.id : dialog.id || 'new'}
+        task={editing} copyOf={dialog.copyOf} initialDate={firstDay} onDuplicate={() => setDialog({ copyOf: editing })}
         onClose={() => setDialog(null)} onSave={save} onDelete={remove} />}
       {colorsDialog && <CategoryColors colors={colors} onApply={setColors} onClose={() => setColorsDialog(false)} />}
       {toast && <div className="toast" role="status">{toast}</div>}

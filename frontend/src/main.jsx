@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CalendarDays, Download, LogOut, Moon, Pause, Play, Sun } from 'lucide-react';
 import { request } from './api';

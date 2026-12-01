@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { atTime, CATEGORIES, durationOf, localDate, minuteOfDay, schedule, timeLabel } from './calendar';
 

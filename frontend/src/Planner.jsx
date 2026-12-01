@@ -390,7 +390,10 @@ export function Planner({ token, onExpired }) {
 
   return (
     <main className="shell planner">
-      <div className="page-title"><h1>Планировщик</h1>
+      <div className="page-title"><div className="workspace-title">
+        <h1>Планировщик</h1>
+        <time dateTime={localDate(now)}>{capitalize(titleDate.format(now))}</time>
+      </div>
         <button type="button" className="button primary" disabled={loading} onClick={() => setDialog({ id: null })}>
           <Plus size={17} aria-hidden="true" /> Создать задачу
         </button>

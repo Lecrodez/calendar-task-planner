@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CalendarDays, Download, LogOut, Moon, Sun } from 'lucide-react';
+import { CalendarDays, Download, LogOut, Moon, Pause, Play, Sun } from 'lucide-react';
 import { request } from './api';
 import { Planner } from './Planner';
+import '@fontsource-variable/golos-text';
 import './styles.css';
 
 const MIN_PASSWORD_LENGTH = 5;
@@ -78,6 +79,7 @@ function AuthScreen({ onSession, expired }) {
 function App() {
   const [{ session, expired }, setAuth] = useState(() => ({ session: readSession(), expired: '' }));
   const [theme, setTheme] = useState('light');
+  const [motionPaused, setMotionPaused] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
 
   useEffect(() => {
@@ -135,6 +137,11 @@ function App() {
 
   return (
     <>
+      <div className="motion-field" aria-hidden="true" data-paused={motionPaused}>
+        <div className="motion-orbit"><span /></div>
+        <div className="motion-tile" />
+        <div className="motion-rings" />
+      </div>
       <header className="site-header">
         <div className="shell topbar">
           <div className="brand"><span className="brand-mark"><CalendarDays size={18} aria-hidden="true" /></span>Контур</div>
@@ -145,6 +152,12 @@ function App() {
                 setInstallPrompt(null);
                 void installPrompt.prompt().catch(() => {});
               }}><Download size={18} aria-hidden="true" /></button>}
+            <button type="button" className="button quiet icon-only motion-toggle"
+              aria-label={motionPaused ? 'Запустить анимацию фона' : 'Остановить анимацию фона'}
+              title={motionPaused ? 'Запустить анимацию фона' : 'Остановить анимацию фона'}
+              onClick={() => setMotionPaused(!motionPaused)}>
+              {motionPaused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
+            </button>
             <button type="button" className="button quiet icon-only" aria-label={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
               title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>

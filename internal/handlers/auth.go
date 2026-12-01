@@ -50,7 +50,7 @@ func (h authHandler) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.ValidNewPassword(input.Password) {
-		http.Error(w, "password must be at least 15 characters and at most 1024 bytes", http.StatusBadRequest)
+		http.Error(w, "password must be at least 5 characters and at most 1024 bytes", http.StatusBadRequest)
 		return
 	}
 

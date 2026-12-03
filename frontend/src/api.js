@@ -21,7 +21,7 @@ export async function request(path, { method = 'GET', body, token, signal } = {}
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    throw new Error('Не удалось связаться с сервером. Проверь, запущен ли Go.');
+    throw new Error('Не удалось связаться с сервером. Проверь, запущен ли Go.', { cause: error });
   }
 
   if (!response.ok) {

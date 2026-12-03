@@ -113,13 +113,17 @@ select, .form input:not([type="checkbox"]), .form textarea {
 .sidebar { min-height: 0; min-width: 0; padding: 11px; display: flex; flex-direction: column; gap: 7px; }
 .section-heading h2, .calendar-toolbar h2 { font: 720 1.16rem/1.2 var(--font); letter-spacing: -.025em; }
 .categories, .calendar-scroll, .agenda { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
-.categories { display: grid; align-content: start; gap: 8px; }
+.categories {
+  --inbox-min-height: 168px;
+  --category-gap: 8px;
+  display: grid; align-content: start; gap: var(--category-gap);
+}
 .categories:focus-visible, .category .task-list:focus-visible, .calendar-scroll:focus-visible, .agenda:focus-visible { outline-offset: -2px; }
 .category {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
 }
-.categories > .category { max-height: 132px; background: var(--surface); }
+.categories > .category { min-height: var(--inbox-min-height); max-height: 224px; background: var(--surface); }
 .priority-matrix {
   display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
   gap: 1px; width: 100%; max-width: 480px; aspect-ratio: 1;
@@ -264,8 +268,8 @@ select, .form input:not([type="checkbox"]), .form textarea {
 
 @media (width > 800px) and (height > 630px) {
   .categories { display: flex; flex-direction: column; }
-  .categories > .category { flex: 1 0 80px; max-height: none; }
-  .priority-matrix { flex: none; max-width: none; max-height: calc(100% - 88px); }
+  .categories > .category { flex: 1 0 var(--inbox-min-height); max-height: none; }
+  .priority-matrix { flex: none; max-width: none; max-height: calc(100% - var(--inbox-min-height) - var(--category-gap)); }
 }
 @media (max-width: 800px), (max-height: 630px) {
   .shell { width: calc(100% - 20px); }
@@ -299,7 +303,8 @@ select, .form input:not([type="checkbox"]), .form textarea {
   .topbar { min-height: 39px; }
   .planner { gap: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
   .sidebar { gap: 4px; padding: 5px; }
-  .categories > .category { max-height: 75px; }
+  .categories { --inbox-min-height: 156px; }
+  .categories > .category { max-height: 168px; }
   .priority-matrix { aspect-ratio: auto; height: 192px; }
   .category .task-card, .agenda .task-card { min-height: 33px; }
   .form { gap: 6px; }

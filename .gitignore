@@ -18,3 +18,4 @@
 *.exe
 *.test
 /coverage.out
+/ideas.txt

@@ -232,6 +232,16 @@ func (h taskHandler) UnscheduleTask(w http.ResponseWriter, r *http.Request, owne
 
 }
 
+func (h taskHandler) UpdateTask(w http.ResponseWriter, r *http.Request, ownerID int64) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+
+	if err != nil || id <= 0 {
+		http.Error(w, "id must be a positive integer", http.StatusBadRequest)
+		return
+	}
+
+}
+
 func writeTaskError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrTaskNotFound):

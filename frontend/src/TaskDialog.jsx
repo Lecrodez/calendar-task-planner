@@ -25,16 +25,17 @@ export function TaskDialog({ task, copyOf, initialDate, onClose, onSave, onDelet
     if (busy) return;
     setError('');
     const form = new FormData(event.currentTarget);
-    const values = { category: form.get('category'), interval: null };
-    if (!task) {
-      const title = form.get('title');
-      const description = form.get('description');
-      values.title = copyOf?.title === title ? title : title.trim();
-      values.description = copyOf?.description === description ? description : description.trim();
-      if (!values.title.trim()) {
-        setError('Введи название задачи.');
-        return;
-      }
+    const title = form.get('title');
+    const description = form.get('description');
+    const values = {
+      title: source?.title === title ? title : title.trim(),
+      description: source?.description === description ? description : description.trim(),
+      category: form.get('category'),
+      interval: null,
+    };
+    if (!values.title.trim()) {
+      setError('Введи название задачи.');
+      return;
     }
     if (scheduled) {
       try {
@@ -78,14 +79,13 @@ export function TaskDialog({ task, copyOf, initialDate, onClose, onSave, onDelet
       onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <form className="form task-form" onSubmit={save}>
         <div className="dialog-heading">
-          <h2 id="dialog-title">{task?.title || (copyOf ? 'Копия задачи' : 'Новая задача')}</h2>
+          <h2 id="dialog-title">{task ? 'Редактировать задачу' : copyOf ? 'Копия задачи' : 'Новая задача'}</h2>
           <button type="button" className="button icon-only quiet" aria-label="Закрыть" disabled={busy} onClick={onClose}><X size={19} /></button>
         </div>
-        {!task && <>
-          <label>Название<input name="title" defaultValue={copyOf?.title} maxLength={180} placeholder="Что нужно сделать?" required autoFocus /></label>
-          <label>Описание<textarea name="description" defaultValue={copyOf?.description} rows={3} maxLength={2000} placeholder="Необязательно" /></label>
-        </>}
-        {task?.description && <p className="task-description">{task.description}</p>}
+        <label>Название<input name="title" defaultValue={source?.title} maxLength={task ? 255 : 180}
+          placeholder="Что нужно сделать?" required autoFocus /></label>
+        <label>Описание<textarea name="description" defaultValue={source?.description} rows={3}
+          maxLength={Math.max(2000, source?.description?.length ?? 0)} placeholder="Необязательно" /></label>
         <label>Категория<select name="category" defaultValue={source?.category || ''}>
           {CATEGORIES.map((category) => <option key={category.key} value={category.key}>{category.key ? category.title : 'Без категории'}</option>)}
         </select></label>

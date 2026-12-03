@@ -39,7 +39,7 @@ type registerRequest struct {
 func (h authHandler) register(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var input registerRequest
-	if !decodeAuthRequest(w, r, &input) {
+	if !decodeJSONRequest(w, r, &input, 8<<10) {
 		return
 	}
 
@@ -69,7 +69,7 @@ func (h authHandler) register(w http.ResponseWriter, r *http.Request) {
 func (h authHandler) login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var input loginRequest
-	if !decodeAuthRequest(w, r, &input) {
+	if !decodeJSONRequest(w, r, &input, 8<<10) {
 		return
 	}
 
@@ -127,8 +127,8 @@ func requireToken(tokens *auth.Tokens, next func(http.ResponseWriter, *http.Requ
 	}
 }
 
-func decodeAuthRequest(w http.ResponseWriter, r *http.Request, out any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+func decodeJSONRequest(w http.ResponseWriter, r *http.Request, out any, maxBytes int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
 		http.Error(w, "invalid JSON", http.StatusBadRequest)

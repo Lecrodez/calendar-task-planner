@@ -3,6 +3,7 @@ const messages = {
   'email already in use': 'Аккаунт с такой почтой уже есть.',
   'valid email and username are required': 'Проверь почту и имя.',
   'title is required': 'У задачи должно быть название.',
+  'title is too long': 'Сократи название задачи. Максимум — 255 байт в UTF-8.',
   'category not found': 'Эта категория недоступна.',
   'task not found': 'Задача больше не доступна.',
   'start_at and end_at are required': 'Укажи начало и конец задачи.',

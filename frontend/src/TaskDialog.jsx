@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { atTime, CATEGORIES, durationOf, localDate, minuteOfDay, schedule, timeLabel } from './calendar';
 
+const TITLE_MAX_BYTES = 180;
+const DESCRIPTION_MAX_BYTES = 1000;
+const utf8 = new TextEncoder();
+
 export function TaskDialog({ task, copyOf, initialDate, onClose, onSave, onDelete, onDuplicate }) {
   const dialog = useRef(null);
   const source = task || copyOf;
@@ -25,18 +29,33 @@ export function TaskDialog({ task, copyOf, initialDate, onClose, onSave, onDelet
     if (busy) return;
     setError('');
     const form = new FormData(event.currentTarget);
-    const title = form.get('title');
-    const description = form.get('description');
-    const values = {
-      title: source?.title === title ? title : title.trim(),
-      description: source?.description === description ? description : description.trim(),
-      category: form.get('category'),
-      interval: null,
-    };
-    if (!values.title.trim()) {
-      setError('Введи название задачи.');
-      return;
+    const enteredTitle = form.get('title');
+    const enteredDescription = form.get('description').replace(/\r\n?/g, '\n');
+    const originalTitle = source?.title ?? '';
+    const originalDescription = source?.description ?? '';
+    // Text fields can normalize line endings before FormData reads their values.
+    const title = enteredTitle === originalTitle.replace(/[\r\n]/g, '') ? originalTitle : enteredTitle.trim();
+    const description = enteredDescription === originalDescription.replace(/\r\n?/g, '\n') ? originalDescription : enteredDescription.trim();
+    const details = {};
+    if (!task || title !== originalTitle) {
+      if (!title.trim()) {
+        setError('Введи название задачи.');
+        return;
+      }
+      if (utf8.encode(title).length > TITLE_MAX_BYTES) {
+        setError('Сократи название задачи. Максимум — 180 байт в UTF-8.');
+        return;
+      }
+      details.title = title;
     }
+    if (!task || description !== originalDescription) {
+      if (utf8.encode(description).length > DESCRIPTION_MAX_BYTES) {
+        setError('Сократи описание задачи. Максимум — 1000 байт в UTF-8.');
+        return;
+      }
+      details.description = description;
+    }
+    const values = { details, category: form.get('category'), interval: null };
     if (scheduled) {
       try {
         const date = form.get('date');
@@ -82,10 +101,10 @@ export function TaskDialog({ task, copyOf, initialDate, onClose, onSave, onDelet
           <h2 id="dialog-title">{task ? 'Редактировать задачу' : copyOf ? 'Копия задачи' : 'Новая задача'}</h2>
           <button type="button" className="button icon-only quiet" aria-label="Закрыть" disabled={busy} onClick={onClose}><X size={19} /></button>
         </div>
-        <label>Название<input name="title" defaultValue={source?.title} maxLength={task ? 255 : 180}
+        <label>Название<input name="title" defaultValue={source?.title}
           placeholder="Что нужно сделать?" required autoFocus /></label>
         <label>Описание<textarea name="description" defaultValue={source?.description} rows={3}
-          maxLength={Math.max(2000, source?.description?.length ?? 0)} placeholder="Необязательно" /></label>
+          placeholder="Необязательно" /></label>
         <label>Категория<select name="category" defaultValue={source?.category || ''}>
           {CATEGORIES.map((category) => <option key={category.key} value={category.key}>{category.key ? category.title : 'Без категории'}</option>)}
         </select></label>

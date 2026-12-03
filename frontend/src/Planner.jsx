@@ -308,12 +308,12 @@ export function Planner({ token, onExpired }) {
   async function save(values) {
     if (!editing) {
       upsert(await call('/tasks', { method: 'POST', body: {
-        title: values.title, description: values.description, category: values.category, ...values.interval,
+        ...values.details, category: values.category, ...values.interval,
       } }));
     } else {
       await withTask(editing.id, async () => {
-        if (values.title !== editing.title || values.description !== editing.description) {
-          await taskChange(editing.id, '/details', 'PATCH', { title: values.title, description: values.description });
+        if (Object.keys(values.details).length > 0) {
+          await taskChange(editing.id, '/details', 'PATCH', values.details);
         }
         if (values.category !== editing.category) {
           await taskChange(editing.id, '/category', 'PATCH', { category: values.category });

@@ -25,7 +25,7 @@ type taskStore interface {
 	SetTaskCategory(ctx context.Context, ownerID, id int64, category model.Category) (model.Task, error)
 	ScheduleTask(ctx context.Context, ownerID, id int64, startAt, endAt time.Time) (model.Task, error)
 	UnscheduleTask(ctx context.Context, ownerID, id int64) (model.Task, error)
-	UpdateTask(ctx context.Context, ownerID, id int64, title, description string) (model.Task, error)
+	UpdateTask(ctx context.Context, ownerID, id int64, title, description *string) (model.Task, error)
 }
 
 type Complete struct {
@@ -248,12 +248,12 @@ func (h taskHandler) UpdateTask(w http.ResponseWriter, r *http.Request, ownerID 
 	if !decodeJSONRequest(w, r, &input, 32<<10) {
 		return
 	}
-	if input.Title == nil || input.Description == nil {
-		http.Error(w, "title and description are required", http.StatusBadRequest)
+	if input.Title == nil && input.Description == nil {
+		http.Error(w, "title or description is required", http.StatusBadRequest)
 		return
 	}
 
-	task, err := h.store.UpdateTask(r.Context(), ownerID, id, *input.Title, *input.Description)
+	task, err := h.store.UpdateTask(r.Context(), ownerID, id, input.Title, input.Description)
 	if err != nil {
 		writeTaskError(w, err)
 		return
@@ -277,6 +277,8 @@ func writeTaskError(w http.ResponseWriter, err error) {
 	case errors.Is(err, repository.ErrNoTitle), errors.Is(err, repository.ErrTitleRequired),
 		errors.Is(err, repository.ErrTitleTooLong), errors.Is(err, repository.ErrCategoryNotFound),
 		errors.Is(err, repository.ErrNoDurability), errors.Is(err, repository.ErrStartAfterEnd):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, repository.ErrDescritionTooLong):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
 		log.Printf("task store: %v", err)

@@ -18,15 +18,27 @@ func validateTask(task model.Task) error {
 	if strings.TrimSpace(task.Title) == "" {
 		return ErrNoTitle
 	}
+
 	if task.Category != "" && !validCategory(task.Category) {
 		return ErrCategoryNotFound
 	}
+
 	if (task.StartAt == nil) != (task.EndAt == nil) {
 		return ErrNoDurability
 	}
+
+	if len(task.Title) > 180 {
+		return ErrTitleTooLong
+	}
+
+	if len(task.Description) > 1000 {
+		return ErrDescritionTooLong
+	}
+
 	if task.StartAt != nil {
 		return validateSchedule(*task.StartAt, *task.EndAt)
 	}
+
 	return nil
 }
 
@@ -47,5 +59,21 @@ func validateSchedule(startAt, endAt time.Time) error {
 	if !endAt.After(startAt) {
 		return ErrStartAfterEnd
 	}
+	return nil
+}
+
+func validateUpdateTask(title, description *string) error {
+	if title != nil && strings.TrimSpace(*title) == "" {
+		return ErrTitleRequired
+	}
+
+	if title != nil && len(*title) > 180 {
+		return ErrTitleTooLong
+	}
+
+	if description != nil && len(*description) > 1000 {
+		return ErrDescritionTooLong
+	}
+
 	return nil
 }

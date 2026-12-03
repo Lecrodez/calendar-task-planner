@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	model "calendar-task-planner/internal/models"
@@ -15,10 +14,11 @@ import (
 )
 
 var (
-	ErrEmailTaken    = errors.New("email already in use")
-	ErrUserNotFound  = errors.New("user not found")
-	ErrTitleRequired = errors.New("title is required")
-	ErrTitleTooLong  = errors.New("title is too long")
+	ErrEmailTaken        = errors.New("email already in use")
+	ErrUserNotFound      = errors.New("user not found")
+	ErrTitleRequired     = errors.New("title is required")
+	ErrTitleTooLong      = errors.New("title is too long")
+	ErrDescritionTooLong = errors.New("description is too long")
 )
 
 type PostgresStore struct {
@@ -107,14 +107,17 @@ func (s *PostgresStore) SetTaskCategory(ctx context.Context, ownerID, id int64, 
 	return s.writeTask(ctx, `UPDATE tasks SET category = NULLIF($3, '') WHERE owner_id = $1 AND id = $2`, ownerID, id, string(category))
 }
 
-func (s *PostgresStore) UpdateTask(ctx context.Context, ownerID, id int64, title, description string) (model.Task, error) {
-	if strings.TrimSpace(title) == "" {
-		return model.Task{}, ErrTitleRequired
+func (s *PostgresStore) UpdateTask(ctx context.Context, ownerID, id int64, title, description *string) (model.Task, error) {
+	if err := validateUpdateTask(title, description); err != nil {
+		return model.Task{}, err
 	}
-	if len(title) > 255 {
-		return model.Task{}, ErrTitleTooLong
-	}
-	return s.writeTask(ctx, `UPDATE tasks SET title = $3, description = $4 WHERE owner_id = $1 AND id = $2`, ownerID, id, title, description)
+
+	return s.writeTask(ctx, `
+		UPDATE tasks
+		SET title = COALESCE($3::text, title),
+		    description = COALESCE($4::text, description)
+		WHERE owner_id = $1 AND id = $2
+	`, ownerID, id, title, description)
 }
 
 func (s *PostgresStore) ScheduleTask(ctx context.Context, ownerID, id int64, startAt, endAt time.Time) (model.Task, error) {

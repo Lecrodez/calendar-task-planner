@@ -52,6 +52,11 @@ function AuthScreen({ onSession, expired }) {
 
   return (
     <main className="shell auth-layout">
+      <div className="auth-intro">
+        <p>Планировщик задач</p>
+        <strong>Контур</strong>
+        <p>Собирай задачи, расставляй приоритеты и выделяй время в календаре.</p>
+      </div>
       <section className="panel auth-card" aria-labelledby="auth-title">
         <div className="switcher" aria-label="Вход или регистрация">
           <button type="button" className={!register ? 'active' : ''} aria-pressed={!register} disabled={pending}

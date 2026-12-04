@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"log"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"calendar-task-planner/internal/auth"
+	"calendar-task-planner/internal/config"
 	handler "calendar-task-planner/internal/handlers"
 	"calendar-task-planner/internal/repository"
 
@@ -22,21 +22,17 @@ func main() {
 		log.Fatal("не удалось прочитать .env")
 	}
 
-	key, err := base64.StdEncoding.DecodeString(os.Getenv("JWT_SECRET"))
+	cfg, err := config.Load()
 	if err != nil {
-		log.Fatal("JWT_SECRET должен быть в формате Base64")
+		log.Fatalf("не удалось загрузить конфигурацию: %v", err)
 	}
-	tokens, err := auth.NewTokens(key)
+
+	tokens, err := auth.NewTokens(cfg.JWTSecret)
 	if err != nil {
 		log.Fatalf("JWT_SECRET: %v", err)
 	}
 
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		log.Fatal("DATABASE_URL не задан")
-	}
-
-	pool, err := pgxpool.New(context.Background(), dsn)
+	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
 
 	if err != nil {
 		log.Fatal("не удалось создать пул PostgreSQL, проверь DATABASE_URL")
@@ -57,9 +53,9 @@ func main() {
 	store := repository.NewPostgresStore(pool)
 	mux := handler.NewRouter(store, store, tokens)
 
-	log.Println("Starting server on: http://127.0.0.1:8080")
+	log.Printf("Starting server on: %s", cfg.HTTPAddr)
 
-	err = http.ListenAndServe("localhost:8080", mux)
+	err = http.ListenAndServe(cfg.HTTPAddr, mux)
 
 	if err != nil {
 		log.Fatal(err)

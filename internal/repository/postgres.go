@@ -14,8 +14,11 @@ import (
 )
 
 var (
-	ErrEmailTaken   = errors.New("email already in use")
-	ErrUserNotFound = errors.New("user not found")
+	ErrEmailTaken        = errors.New("email already in use")
+	ErrUserNotFound      = errors.New("user not found")
+	ErrTitleRequired     = errors.New("title is required")
+	ErrTitleTooLong      = errors.New("title is too long")
+	ErrDescritionTooLong = errors.New("description is too long")
 )
 
 type PostgresStore struct {
@@ -76,7 +79,8 @@ func (s *PostgresStore) CreateTask(ctx context.Context, ownerID int64, task mode
 	if err := validateTask(task); err != nil {
 		return model.Task{}, err
 	}
-	return s.writeTask(ctx, `INSERT INTO tasks (owner_id, title, description, category, start_at, end_at, completed)
+	return s.writeTask(ctx, `INSERT INTO tasks
+	(owner_id, title, description, category, start_at, end_at, completed)
 		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7)`,
 		ownerID, task.Title, task.Description, string(task.Category), task.StartAt, task.EndAt, task.Completed)
 }
@@ -101,6 +105,19 @@ func (s *PostgresStore) SetTaskCategory(ctx context.Context, ownerID, id int64, 
 		return model.Task{}, ErrCategoryNotFound
 	}
 	return s.writeTask(ctx, `UPDATE tasks SET category = NULLIF($3, '') WHERE owner_id = $1 AND id = $2`, ownerID, id, string(category))
+}
+
+func (s *PostgresStore) UpdateTask(ctx context.Context, ownerID, id int64, title, description *string) (model.Task, error) {
+	if err := validateUpdateTask(title, description); err != nil {
+		return model.Task{}, err
+	}
+
+	return s.writeTask(ctx, `
+		UPDATE tasks
+		SET title = COALESCE($3::text, title),
+		    description = COALESCE($4::text, description)
+		WHERE owner_id = $1 AND id = $2
+	`, ownerID, id, title, description)
 }
 
 func (s *PostgresStore) ScheduleTask(ctx context.Context, ownerID, id int64, startAt, endAt time.Time) (model.Task, error) {

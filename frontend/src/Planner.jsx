@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors,
 } from '@dnd-kit/core';
-import { Check, ChevronLeft, ChevronRight, GripVertical, Palette, Plus } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, GripVertical, List, ListTodo, Palette, Plus } from 'lucide-react';
 import { request } from './api';
 import {
   atTime, capitalize, CATEGORIES, categoryFor, DAY_MINUTES, dayEvents, dayStart, durationOf, HOUR_HEIGHT,
@@ -149,7 +149,7 @@ function Calendar({ days, now, tasks, colors, busy, preview, onOpen, onComplete,
     <section className="panel calendar" aria-labelledby="calendar-heading" hidden={hidden}
       style={{ '--days': days.length, '--hour': HOUR_HEIGHT + 'px' }}>
       <header className="calendar-toolbar">
-        <h2 id="calendar-heading">Календарь</h2>
+        <div className="pane-title"><CalendarDays size={18} aria-hidden="true" /><h2 id="calendar-heading">Календарь</h2></div>
         <nav className="calendar-nav" aria-label="Период календаря">
           <button className="button quiet icon-only" type="button" aria-label="Предыдущие даты"
             onClick={() => setDay(shiftDay(days[0], -days.length))}><ChevronLeft size={18} aria-hidden="true" /></button>
@@ -164,7 +164,9 @@ function Calendar({ days, now, tasks, colors, busy, preview, onOpen, onComplete,
       </header>
       <div className="calendar-options">
         <span className="muted">{days.length === 1 ? shortDate.format(days[0]) : shortDate.format(days[0]) + ' — ' + shortDate.format(days.at(-1))}</span>
-        <button type="button" className="button quiet" aria-pressed={agenda} onClick={() => setAgenda(!agenda)}>Список</button>
+        <button type="button" className="button quiet" aria-pressed={agenda} onClick={() => setAgenda(!agenda)}>
+          <List size={15} aria-hidden="true" /> Список
+        </button>
       </div>
       <div className={'calendar-scroll' + (resize.draft ? ' is-resizing' : '')} ref={timeline} hidden={agenda}
         tabIndex={0} role="region" aria-label="Расписание по часам" {...resize.handlers}>
@@ -306,10 +308,13 @@ export function Planner({ token, onExpired }) {
   async function save(values) {
     if (!editing) {
       upsert(await call('/tasks', { method: 'POST', body: {
-        title: values.title, description: values.description, category: values.category, ...values.interval,
+        ...values.details, category: values.category, ...values.interval,
       } }));
     } else {
       await withTask(editing.id, async () => {
+        if (Object.keys(values.details).length > 0) {
+          await taskChange(editing.id, '/details', 'PATCH', values.details);
+        }
         if (values.category !== editing.category) {
           await taskChange(editing.id, '/category', 'PATCH', { category: values.category });
         }
@@ -323,7 +328,7 @@ export function Planner({ token, onExpired }) {
         }
       });
     }
-    if (values.interval) {
+    if (values.interval && (!editing || +new Date(editing.start_at) !== +new Date(values.interval.start_at))) {
       const begins = new Date(values.interval.start_at);
       const date = dayStart(begins);
       if (date < firstDay || date >= shiftDay(firstDay, days.length)) setFirstDay(date);
@@ -414,7 +419,7 @@ export function Planner({ token, onExpired }) {
         <div className="board" aria-busy={loading}>
           <aside className="panel sidebar" aria-label="Список задач" hidden={compact && view !== 'tasks'}>
               <div className="section-heading">
-                <h2>Задачи</h2>
+                <div className="pane-title"><ListTodo size={18} aria-hidden="true" /><h2>Задачи</h2></div>
                 <button type="button" className="button quiet icon-only colors-button" aria-label="Цвета категорий"
                   title="Цвета категорий" onClick={() => setColorsDialog(true)}><Palette size={17} aria-hidden="true" /></button>
               </div>

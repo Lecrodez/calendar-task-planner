@@ -13,6 +13,7 @@ var ErrNoDurability = errors.New("start_at and end_at are required")
 var ErrStartAfterEnd = errors.New("end_at must be after start_at")
 var ErrTaskNotFound = errors.New("task not found")
 var ErrCategoryNotFound = errors.New("category not found")
+var ErrInvalidTaskText = errors.New("task text contains a null character")
 
 func validateTask(task model.Task) error {
 	if strings.TrimSpace(task.Title) == "" {
@@ -33,6 +34,10 @@ func validateTask(task model.Task) error {
 
 	if len(task.Description) > 1000 {
 		return ErrDescritionTooLong
+	}
+
+	if strings.ContainsRune(task.Title, '\x00') || strings.ContainsRune(task.Description, '\x00') {
+		return ErrInvalidTaskText
 	}
 
 	if task.StartAt != nil {
@@ -73,6 +78,11 @@ func validateUpdateTask(title, description *string) error {
 
 	if description != nil && len(*description) > 1000 {
 		return ErrDescritionTooLong
+	}
+
+	if (title != nil && strings.ContainsRune(*title, '\x00')) ||
+		(description != nil && strings.ContainsRune(*description, '\x00')) {
+		return ErrInvalidTaskText
 	}
 
 	return nil

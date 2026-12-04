@@ -53,11 +53,15 @@ func main() {
 	store := repository.NewPostgresStore(pool)
 	mux := handler.NewRouter(store, store, tokens)
 
-	log.Printf("Starting server on: %s", cfg.HTTPAddr)
+	server := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+	}
 
-	err = http.ListenAndServe(cfg.HTTPAddr, mux)
-
-	if err != nil {
+	log.Printf("Starting server on: %s", server.Addr)
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

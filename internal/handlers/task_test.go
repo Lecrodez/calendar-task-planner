@@ -171,6 +171,8 @@ func TestCreateTasksBadRequest(t *testing.T) {
 	}{
 		{"malformed JSON", `{`, "invalid JSON"},
 		{"empty title", `{"title":"",` + start + `,` + end + `}`, "title is required"},
+		{"null character in title", `{"title":"Task\u0000title"}`, "task text contains a null character"},
+		{"null character in scheduled task description", `{"title":"Task","description":"Task\u0000description",` + start + `,` + end + `}`, "task text contains a null character"},
 		{"invalid category", `{"title":"Task","category":"unknown"}`, "category not found"},
 		{"missing start", `{"title":"Task",` + end + `}`, "start_at and end_at are required"},
 		{"missing end", `{"title":"Task",` + start + `}`, "start_at and end_at are required"},

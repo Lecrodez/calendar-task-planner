@@ -113,10 +113,20 @@ func TestRegistrationLoginAndTaskOwnership(t *testing.T) {
 		t.Fatal("вход вернул другого пользователя")
 	}
 
-	created := send("POST", "/tasks", fmt.Sprintf(`{"title":"Моя задача","owner_id":%d}`, second.User.ID), session.AccessToken, http.StatusCreated)
+	taskWithOwner := fmt.Sprintf(`{"title":"Моя задача","owner_id":%d}`, second.User.ID)
+	send("POST", "/tasks", taskWithOwner, session.AccessToken, http.StatusBadRequest)
+	created := send("POST", "/tasks", `{"title":"Моя задача"}`, session.AccessToken, http.StatusCreated)
 	var task model.Task
 	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil || task.ID <= 0 {
 		t.Fatalf("задача не создана: %v", err)
+	}
+	owned := send("GET", "/tasks", "", session.AccessToken, http.StatusOK)
+	var tasks []model.Task
+	if err := json.Unmarshal(owned.Body.Bytes(), &tasks); err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != task.ID {
+		t.Fatalf("ожидали только задачу %d у владельца, получили %+v", task.ID, tasks)
 	}
 	other := send("GET", "/tasks", "", second.AccessToken, http.StatusOK)
 	if strings.TrimSpace(other.Body.String()) != "[]" {

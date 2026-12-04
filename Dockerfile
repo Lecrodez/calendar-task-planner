@@ -8,3 +8,10 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 RUN go build -o /out/planner ./cmd
+
+FROM alpine:3.18.2
+
+COPY --from=build /out/planner usr/local/bin/planner
+
+ENV HTTP_ADDR=:8080
+CMD ["/usr/local/bin/planner"]

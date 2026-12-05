@@ -75,6 +75,38 @@ func (s *PostgresStore) GetTasks(ctx context.Context, ownerID int64) ([]model.Ta
 	return tasks, nil
 }
 
+func (s *PostgresStore) GetCategoryColors(ctx context.Context, userID int64) (map[string]string, error) {
+	row := s.pool.QueryRow(ctx, `SELECT category_colors FROM user_preferences WHERE user_id = $1`, userID)
+	var categoryColors map[string]string
+	err := row.Scan(&categoryColors)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get category colors: %w", err)
+	}
+	return categoryColors, nil
+}
+
+func (s *PostgresStore) SetCategoryColors(ctx context.Context, userID int64, categoryColors map[string]*string) error {
+	if len(categoryColors) == 0 {
+		return nil
+	}
+	if err := validateCategoryColors(categoryColors); err != nil {
+		return err
+	}
+
+	_, err := s.pool.Exec(ctx, `INSERT INTO user_preferences (user_id, category_colors)
+		VALUES ($1, jsonb_strip_nulls($2::jsonb))
+		ON CONFLICT (user_id) DO UPDATE
+		SET category_colors = jsonb_strip_nulls(user_preferences.category_colors || $2::jsonb)`, userID, categoryColors)
+	if err != nil {
+		return fmt.Errorf("set category colors: %w", err)
+	}
+
+	return nil
+}
+
 func (s *PostgresStore) CreateTask(ctx context.Context, ownerID int64, task model.Task) (model.Task, error) {
 	if err := validateTask(task); err != nil {
 		return model.Task{}, err

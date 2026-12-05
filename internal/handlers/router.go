@@ -24,5 +24,8 @@ func NewRouter(store taskStore, users userStore, tokens *auth.Tokens) *http.Serv
 	mux.HandleFunc("PATCH /tasks/{id}/category", requireToken(tokens, h.SetTaskCategory))
 	mux.HandleFunc("PATCH /tasks/{id}/schedule", requireToken(tokens, h.SetScheduleTask))
 	mux.HandleFunc("DELETE /tasks/{id}/schedule", requireToken(tokens, h.UnscheduleTask))
+
+	mux.HandleFunc("GET /me/category-colors", requireToken(tokens, h.GetCategoryColors))
+	mux.HandleFunc("PATCH /me/category-colors", requireToken(tokens, h.SetCategoryColors))
 	return mux
 }

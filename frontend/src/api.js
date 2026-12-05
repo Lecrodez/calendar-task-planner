@@ -6,6 +6,7 @@ const messages = {
   'title is too long': 'Сократи название задачи.',
   'description is too long': 'Сократи описание задачи.',
   'category not found': 'Эта категория недоступна.',
+  'category color must match #rrggbb': 'Укажи цвет в формате #RRGGBB.',
   'task not found': 'Задача больше не доступна.',
   'start_at and end_at are required': 'Укажи начало и конец задачи.',
   'end_at must be after start_at': 'Конец должен быть позже начала.',

@@ -257,6 +257,7 @@ export function Planner({ token, onExpired }) {
   const [clipboard, setClipboard] = useState(null);
   const [colorsDialog, setColorsDialog] = useState(false);
   const [colors, setColors] = useState({});
+  const [colorLoad, setColorLoad] = useState({ pending: true, error: '' });
   const [activeTask, setActiveTask] = useState(null);
   const [preview, setPreview] = useState(null);
   const [toast, setToast] = useState('');
@@ -292,11 +293,24 @@ export function Planner({ token, onExpired }) {
     }
   }, [call]);
 
+  const loadColors = useCallback(async (signal) => {
+    setColorLoad({ pending: true, error: '' });
+    try {
+      const saved = await call('/me/category-colors', { signal });
+      if (signal?.aborted) return;
+      setColors(saved);
+      setColorLoad({ pending: false, error: '' });
+    } catch (failure) {
+      if (!signal?.aborted) setColorLoad({ pending: false, error: failure.message });
+    }
+  }, [call]);
+
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
+    loadColors(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, loadColors]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60000);
@@ -318,6 +332,19 @@ export function Planner({ token, onExpired }) {
     clearTimeout(toastTimer.current);
     setToast(message);
     toastTimer.current = setTimeout(() => setToast(''), 4200);
+  }
+
+  async function saveColors(patch) {
+    await call('/me/category-colors', { method: 'PATCH', body: patch });
+    setColors((current) => {
+      const next = { ...current };
+      for (const [category, color] of Object.entries(patch)) {
+        if (color === null) delete next[category];
+        else next[category] = color;
+      }
+      return next;
+    });
+    notify('Цвета сохранены');
   }
 
   function upsert(updated) {
@@ -576,7 +603,8 @@ export function Planner({ token, onExpired }) {
         <TaskDialog key={popup.mode + '-' + (popup.id ?? popup.startAt)} anchor={popup.anchor} startAt={popup.startAt} day={firstDay}
           task={popup.mode === 'edit' ? selected : null} copyOf={popup.mode === 'copy' ? selected : null}
           onClose={closePopup} onSave={saveDetails} onCopiesCreated={copiesCreated} />}
-      {colorsDialog && <CategoryColors colors={colors} onApply={setColors} onClose={() => setColorsDialog(false)} />}
+      {colorsDialog && <CategoryColors colors={colors} loading={colorLoad.pending} loadError={colorLoad.error}
+        onRetry={() => loadColors()} onApply={saveColors} onClose={() => setColorsDialog(false)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );

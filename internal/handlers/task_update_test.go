@@ -73,6 +73,8 @@ func TestUpdateTask(t *testing.T) {
 		{"некорректный JSON", taskPath(task.ID), `{"title":`, ownerToken, http.StatusBadRequest},
 		{"нет полей", taskPath(task.ID), `{}`, ownerToken, http.StatusBadRequest},
 		{"пустое название", taskPath(task.ID), `{"title":"  ","description":""}`, ownerToken, http.StatusBadRequest},
+		{"нулевой символ в названии", taskPath(task.ID), `{"title":"Новое\u0000название"}`, ownerToken, http.StatusBadRequest},
+		{"нулевой символ в описании", taskPath(task.ID), `{"description":"Новое\u0000описание"}`, ownerToken, http.StatusBadRequest},
 		{"название больше 180 байт", taskPath(task.ID), `{"title":` + strconv.Quote(strings.Repeat("я", 91)) + `}`, ownerToken, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

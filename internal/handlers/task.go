@@ -55,15 +55,13 @@ func (h taskHandler) GetTasks(w http.ResponseWriter, r *http.Request, ownerID in
 }
 
 func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request, ownerID int64) {
-	task := model.Task{}
+	input := model.Task{}
 
-	err := json.NewDecoder(r.Body).Decode(&task)
-	if err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+	if !decodeJSONRequest(w, r, &input, 32<<10) {
 		return
 	}
 
-	task, err = h.store.CreateTask(r.Context(), ownerID, task)
+	task, err := h.store.CreateTask(r.Context(), ownerID, input)
 	if err != nil {
 		writeTaskError(w, err)
 		return
@@ -276,7 +274,8 @@ func writeTaskError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, repository.ErrNoTitle), errors.Is(err, repository.ErrTitleRequired),
 		errors.Is(err, repository.ErrTitleTooLong), errors.Is(err, repository.ErrCategoryNotFound),
-		errors.Is(err, repository.ErrNoDurability), errors.Is(err, repository.ErrStartAfterEnd):
+		errors.Is(err, repository.ErrNoDurability), errors.Is(err, repository.ErrStartAfterEnd),
+		errors.Is(err, repository.ErrInvalidTaskText):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, repository.ErrDescritionTooLong):
 		http.Error(w, err.Error(), http.StatusBadRequest)

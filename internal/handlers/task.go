@@ -26,6 +26,8 @@ type taskStore interface {
 	ScheduleTask(ctx context.Context, ownerID, id int64, startAt, endAt time.Time) (model.Task, error)
 	UnscheduleTask(ctx context.Context, ownerID, id int64) (model.Task, error)
 	UpdateTask(ctx context.Context, ownerID, id int64, title, description *string) (model.Task, error)
+	GetCategoryColors(ctx context.Context, ownerID int64) (map[string]string, error)
+	SetCategoryColors(ctx context.Context, ownerID int64, categoryColors map[string]*string) error
 }
 
 type Complete struct {
@@ -52,6 +54,35 @@ func (h taskHandler) GetTasks(w http.ResponseWriter, r *http.Request, ownerID in
 	if err := json.NewEncoder(w).Encode(tasks); err != nil {
 		log.Printf("encode tasks: %v", err)
 	}
+}
+
+func (h taskHandler) GetCategoryColors(w http.ResponseWriter, r *http.Request, ownerID int64) {
+	categoryColors, err := h.store.GetCategoryColors(r.Context(), ownerID)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(categoryColors); err != nil {
+		log.Printf("encode category colors: %v", err)
+	}
+}
+
+func (h taskHandler) SetCategoryColors(w http.ResponseWriter, r *http.Request, ownerID int64) {
+	var categoryColors map[string]*string
+	if !decodeJSONRequest(w, r, &categoryColors, 32<<10) {
+		return
+	}
+	if categoryColors == nil {
+		http.Error(w, "category colors must be a JSON object", http.StatusBadRequest)
+		return
+	}
+	if err := h.store.SetCategoryColors(r.Context(), ownerID, categoryColors); err != nil {
+		writeTaskError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h taskHandler) CreateTasks(w http.ResponseWriter, r *http.Request, ownerID int64) {
@@ -275,7 +306,7 @@ func writeTaskError(w http.ResponseWriter, err error) {
 	case errors.Is(err, repository.ErrNoTitle), errors.Is(err, repository.ErrTitleRequired),
 		errors.Is(err, repository.ErrTitleTooLong), errors.Is(err, repository.ErrCategoryNotFound),
 		errors.Is(err, repository.ErrNoDurability), errors.Is(err, repository.ErrStartAfterEnd),
-		errors.Is(err, repository.ErrInvalidTaskText):
+		errors.Is(err, repository.ErrInvalidTaskText), errors.Is(err, repository.ErrInvalidCategoryColor):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, repository.ErrDescritionTooLong):
 		http.Error(w, err.Error(), http.StatusBadRequest)

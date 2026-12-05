@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +15,9 @@ var ErrStartAfterEnd = errors.New("end_at must be after start_at")
 var ErrTaskNotFound = errors.New("task not found")
 var ErrCategoryNotFound = errors.New("category not found")
 var ErrInvalidTaskText = errors.New("task text contains a null character")
+var ErrInvalidCategoryColor = errors.New("category color must match #RRGGBB")
+
+var categoryColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func validateTask(task model.Task) error {
 	if strings.TrimSpace(task.Title) == "" {
@@ -55,6 +59,18 @@ func validCategory(category model.Category) bool {
 	default:
 		return false
 	}
+}
+
+func validateCategoryColors(colors map[string]*string) error {
+	for category, color := range colors {
+		if !validCategory(model.Category(category)) {
+			return ErrCategoryNotFound
+		}
+		if color != nil && !categoryColorPattern.MatchString(*color) {
+			return ErrInvalidCategoryColor
+		}
+	}
+	return nil
 }
 
 func validateSchedule(startAt, endAt time.Time) error {

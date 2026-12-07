@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CalendarDays, Download, LogOut, Moon, Pause, Play, Sun } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { Download, LogOut, Moon, Pause, Play, Sun } from 'lucide-react';
 import { request } from './api';
 import { Planner } from './Planner';
+import { useAnimatedHeight } from './useAnimatedHeight';
 import '@fontsource-variable/golos-text';
 import './styles.css';
 
 const MIN_PASSWORD_LENGTH = 5;
 const SESSION_KEY = 'kontur.session';
+const THEME_KEY = '4box.theme';
+
+function readTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
 
 function readSession() {
   try {
@@ -24,6 +35,7 @@ function readSession() {
 
 function AuthScreen({ onSession, expired }) {
   const [register, setRegister] = useState(false);
+  const { frame, content } = useAnimatedHeight();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
@@ -54,7 +66,9 @@ function AuthScreen({ onSession, expired }) {
     <main className="shell auth-layout">
       <div className="auth-intro">
         <p>Планировщик задач</p>
-        <strong>Контур</strong>
+        <strong className="auth-wordmark">
+          <img src="/icons/4box.svg" alt="" width={84} height={84} />4box
+        </strong>
         <p>Собирай задачи, расставляй приоритеты и выделяй время в календаре.</p>
       </div>
       <section className="panel auth-card" aria-labelledby="auth-title">
@@ -64,18 +78,22 @@ function AuthScreen({ onSession, expired }) {
           <button type="button" className={register ? 'active' : ''} aria-pressed={register} disabled={pending}
             onClick={() => { setRegister(true); setError(''); }}>Регистрация</button>
         </div>
-        <h1 id="auth-title">{register ? 'Создать аккаунт' : 'Вход в аккаунт'}</h1>
-        <form className="form" onSubmit={submit}>
-          {register && <label>Имя<input name="username" autoComplete="nickname" maxLength={100} placeholder="Как к тебе обращаться" required /></label>}
-          <label>Почта<input name="email" type="email" autoComplete="username" maxLength={254} placeholder="name@example.com" required /></label>
-          <label>Пароль<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'}
-            minLength={register ? MIN_PASSWORD_LENGTH : undefined} maxLength={1024} placeholder="Введи пароль" required /></label>
-          {register && <p className="hint">Минимум {MIN_PASSWORD_LENGTH} символов.</p>}
-          {(error || expired) && <p className="form-error" role="alert">{error || expired}</p>}
-          <button type="submit" className="button primary wide" disabled={pending}>
-            {pending ? 'Подключаемся…' : register ? 'Зарегистрироваться' : 'Войти'}
-          </button>
-        </form>
+        <div ref={frame} className="animated-height auth-frame">
+          <div ref={content} className="auth-content">
+            <h1 id="auth-title" key={register ? 'register' : 'login'}>{register ? 'Создать аккаунт' : 'Вход в аккаунт'}</h1>
+            <form className="form" onSubmit={submit}>
+              {register && <label className="auth-username">Имя<input name="username" autoComplete="nickname" maxLength={100} placeholder="Как к тебе обращаться" required /></label>}
+              <label>Почта<input name="email" type="email" autoComplete="username" maxLength={254} placeholder="name@example.com" required /></label>
+              <label>Пароль<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'}
+                minLength={register ? MIN_PASSWORD_LENGTH : undefined} maxLength={1024} placeholder="Введи пароль" required /></label>
+              {register && <p className="hint">Минимум {MIN_PASSWORD_LENGTH} символов.</p>}
+              {(error || expired) && <p className="form-error" role="alert">{error || expired}</p>}
+              <button type="submit" className="button primary wide" disabled={pending}>
+                {pending ? 'Подключаемся…' : register ? 'Зарегистрироваться' : 'Войти'}
+              </button>
+            </form>
+          </div>
+        </div>
       </section>
     </main>
   );
@@ -83,7 +101,7 @@ function AuthScreen({ onSession, expired }) {
 
 function App() {
   const [{ session, expired }, setAuth] = useState(() => ({ session: readSession(), expired: '' }));
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useState(readTheme);
   const [motionPaused, setMotionPaused] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
 
@@ -98,14 +116,19 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--base').trim();
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // The selected theme remains active in this tab when storage is disabled.
+    }
   }, [theme]);
 
   function signIn(response) {
-    setAuth({
+    const update = () => setAuth({
       session: {
         user: { username: response.user.username },
         token: response.access_token,
@@ -113,6 +136,11 @@ function App() {
       },
       expired: '',
     });
+    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(() => flushSync(update));
+    } else {
+      update();
+    }
   }
 
   function signOut() {
@@ -149,7 +177,7 @@ function App() {
       </div>
       <header className="site-header">
         <div className="shell topbar">
-          <div className="brand"><span className="brand-mark"><CalendarDays size={18} aria-hidden="true" /></span>Контур</div>
+          <div className="brand"><img className="brand-mark" src="/icons/4box.svg" alt="" width={34} height={34} />4box</div>
           <div className="profile">
             {session && <span className="profile-name">{session.user.username}</span>}
             {installPrompt && <button type="button" className="button quiet icon-only" aria-label="Установить приложение"

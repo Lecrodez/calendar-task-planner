@@ -1,5 +1,7 @@
 export const DAY_MINUTES = 24 * 60;
-export const HOUR_HEIGHT = 58;
+export const HOUR_HEIGHT = 72;
+export const EVENT_MIN_HEIGHT = 17;
+const MIN_EVENT_MINUTES = Math.ceil(EVENT_MIN_HEIGHT * 60 / HOUR_HEIGHT);
 export const RESIZE_STEP = 15;
 const MAX_DURATION = 7 * DAY_MINUTES;
 export const CATEGORIES = [
@@ -16,6 +18,11 @@ export const pad = (n) => String(n).padStart(2, '0');
 export const timeLabel = (minutes) => pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60);
 export const localDate = (date) => date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
 export const minuteOfDay = (date) => date.getHours() * 60 + date.getMinutes();
+
+export function timelineMinute(pixels) {
+  const minute = Math.floor(pixels * 60 / HOUR_HEIGHT / RESIZE_STEP) * RESIZE_STEP;
+  return Math.max(0, Math.min(DAY_MINUTES - RESIZE_STEP, minute));
+}
 export const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 export const titleDate = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
 export const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
@@ -49,6 +56,33 @@ export function durationOf(task) {
 
 export function schedule(start, duration) {
   return { start_at: start.toISOString(), end_at: new Date(+start + duration * 60000).toISOString() };
+}
+
+export function* copyIntervals(start, duration, frequency, through) {
+  if (!start) {
+    yield undefined;
+    return;
+  }
+  if (frequency === 'once') {
+    yield schedule(start, duration);
+    return;
+  }
+  const last = atTime(through, '23:59');
+  if (last < start) throw new Error('Дата окончания повторов должна быть не раньше первой копии.');
+
+  for (let index = 0; ; index++) {
+    const next = new Date(start);
+    if (frequency === 'monthly') {
+      next.setDate(1);
+      next.setMonth(start.getMonth() + index);
+      const monthEnd = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+      next.setDate(Math.min(start.getDate(), monthEnd));
+    } else {
+      next.setDate(start.getDate() + index * (frequency === 'weekly' ? 7 : 1));
+    }
+    if (!Number.isFinite(+next) || next > last) return;
+    yield schedule(next, duration);
+  }
 }
 
 export function resizeEnd(task, minuteChange) {
@@ -85,14 +119,15 @@ export function dayEvents(tasks, day) {
     lanes = [];
   }
   for (const event of events) {
-    const visibleEnd = Math.max(event.to, event.from + Math.ceil(30 * 60 / HOUR_HEIGHT));
-    if (event.from >= groupEnd) {
+    event.layoutFrom = Math.min(event.from, DAY_MINUTES - MIN_EVENT_MINUTES);
+    const visibleEnd = Math.max(event.to, event.layoutFrom + MIN_EVENT_MINUTES);
+    if (event.layoutFrom >= groupEnd) {
       finishGroup();
       groupEnd = visibleEnd;
     } else {
       groupEnd = Math.max(groupEnd, visibleEnd);
     }
-    let lane = lanes.findIndex((end) => end <= event.from);
+    let lane = lanes.findIndex((end) => end <= event.layoutFrom);
     if (lane === -1) lane = lanes.length;
     lanes[lane] = visibleEnd;
     event.lane = lane;

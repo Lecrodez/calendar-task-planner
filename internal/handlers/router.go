@@ -16,6 +16,7 @@ func NewRouter(store taskStore, users userStore, tokens *auth.Tokens) *http.Serv
 	})
 	mux.HandleFunc("POST /users", accounts.register)
 	mux.HandleFunc("POST /auth/login", accounts.login)
+	mux.HandleFunc("POST /auth/refresh", accounts.refresh)
 	mux.HandleFunc("GET /tasks", requireToken(tokens, h.GetTasks))
 	mux.HandleFunc("POST /tasks", requireToken(tokens, h.CreateTasks))
 	mux.HandleFunc("DELETE /tasks/{id}", requireToken(tokens, h.DeleteTask))

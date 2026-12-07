@@ -142,3 +142,67 @@ func TestRegistrationLoginAndTaskOwnership(t *testing.T) {
 	send("DELETE", path, "", badToken, http.StatusUnauthorized)
 	send("DELETE", path, "", session.AccessToken, http.StatusNoContent)
 }
+
+func TestRefreshRotatesTokenOnce(t *testing.T) {
+	const password = "example password for tests"
+	store := repository.NewPostgresStore(testdatabase.Open(t))
+	user, err := store.CreateUser(t.Context(), "refresh@example.test", "Refresh", auth.HashPassword(password))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := testTokens(t, 'k')
+	router := NewRouter(store, store, tokens)
+
+	login := httptest.NewRecorder()
+	body := fmt.Sprintf(`{"email":%q,"password":%q}`, user.Email, password)
+	router.ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(body)))
+	if login.Code != http.StatusOK {
+		t.Fatalf("login returned %d, want 200", login.Code)
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "refresh_token" || cookies[0].Value == "" {
+		t.Fatal("login did not set a refresh cookie")
+	}
+
+	refresh := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/auth/refresh", nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	responses := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { responses <- refresh(cookies[0]) }()
+	}
+	success, rejected := <-responses, <-responses
+	if success.Code != http.StatusOK {
+		success, rejected = rejected, success
+	}
+	if success.Code != http.StatusOK || rejected.Code != http.StatusUnauthorized {
+		t.Fatalf("concurrent refresh returned %d and %d, want 200 and 401", success.Code, rejected.Code)
+	}
+
+	rotated := success.Result().Cookies()
+	if len(rotated) != 1 || rotated[0].Name != "refresh_token" || rotated[0].Value == "" || rotated[0].Value == cookies[0].Value {
+		t.Fatal("refresh did not replace the cookie value")
+	}
+	if !rotated[0].Expires.Equal(cookies[0].Expires) {
+		t.Fatal("refresh changed the session expiration")
+	}
+	var response struct {
+		User        model.User `json:"user"`
+		AccessToken string     `json:"access_token"`
+	}
+	if err := json.Unmarshal(success.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	userID, err := tokens.Verify(response.AccessToken)
+	if err != nil || userID != user.ID || response.User != user {
+		t.Fatalf("refresh did not return credentials for the session owner: %v", err)
+	}
+	if status := refresh(rotated[0]).Code; status != http.StatusOK {
+		t.Fatalf("rotated cookie returned %d, want 200", status)
+	}
+}

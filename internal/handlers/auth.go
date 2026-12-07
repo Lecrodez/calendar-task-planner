@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"calendar-task-planner/internal/auth"
@@ -19,6 +20,8 @@ import (
 type userStore interface {
 	CreateUser(ctx context.Context, email, username, passwordHash string) (model.User, error)
 	FindUserCredentials(ctx context.Context, email string) (model.User, string, error)
+	CreateSession(ctx context.Context, userID int64, refreshTokenHash string, expiresAt time.Time) (model.AuthSession, error)
+	RotateRefreshToken(ctx context.Context, oldHash, newHash string) (model.User, time.Time, error)
 }
 
 type authHandler struct {
@@ -87,7 +90,51 @@ func (h authHandler) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid email or password", http.StatusUnauthorized)
 		return
 	}
+	refreshToken := h.tokens.NewRefreshToken()
+	expiresAt := time.Now().Add(auth.RefreshTokenTTL)
+	_, err = h.users.CreateSession(r.Context(), user.ID, h.tokens.HashRefreshToken(refreshToken), expiresAt)
+	if err != nil {
+		writeAuthError(w, "create session", err)
+		return
+	}
+	setRefreshCookie(w, refreshToken, expiresAt)
 	h.writeToken(w, http.StatusOK, user)
+}
+
+func (h authHandler) refresh(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	cookie, err := r.Cookie("refresh_token")
+	if err != nil || cookie.Value == "" {
+		http.Error(w, "refresh token required", http.StatusUnauthorized)
+		return
+	}
+
+	oldHash := h.tokens.HashRefreshToken(cookie.Value)
+	refreshToken := h.tokens.NewRefreshToken()
+	newHash := h.tokens.HashRefreshToken(refreshToken)
+	user, expiresAt, err := h.users.RotateRefreshToken(r.Context(), oldHash, newHash)
+	if errors.Is(err, repository.ErrSessionNotFound) {
+		http.Error(w, "refresh token invalid or expired", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		writeAuthError(w, "rotate refresh token", err)
+		return
+	}
+
+	setRefreshCookie(w, refreshToken, expiresAt)
+	h.writeToken(w, http.StatusOK, user)
+}
+
+func setRefreshCookie(w http.ResponseWriter, token string, expiresAt time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     "refresh_token",
+		Value:    token,
+		Expires:  expiresAt,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 func (h authHandler) writeToken(w http.ResponseWriter, status int, user model.User) {

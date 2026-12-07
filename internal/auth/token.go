@@ -1,6 +1,10 @@
 package auth
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strconv"
@@ -10,9 +14,10 @@ import (
 )
 
 const (
-	tokenIssuer    = "calendar-task-planner"
-	tokenAudience  = "calendar-task-planner-api"
-	AccessTokenTTL = 15 * time.Minute
+	tokenIssuer     = "calendar-task-planner"
+	tokenAudience   = "calendar-task-planner-api"
+	AccessTokenTTL  = 15 * time.Minute
+	RefreshTokenTTL = 7 * 24 * time.Hour
 )
 
 type Tokens struct {
@@ -64,4 +69,20 @@ func (t *Tokens) Verify(raw string) (int64, error) {
 		return 0, errors.New("invalid token subject")
 	}
 	return id, nil
+}
+
+func (t *Tokens) NewRefreshToken() string {
+	randomBytes := make([]byte, 32)
+	_, err := rand.Read(randomBytes)
+
+	if err != nil {
+		panic("failed to generate refresh token: " + err.Error())
+	}
+
+	return base64.RawURLEncoding.EncodeToString(randomBytes[:])
+}
+
+func (t *Tokens) HashRefreshToken(token string) string {
+	hash := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(hash[:])
 }

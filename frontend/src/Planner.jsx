@@ -3,7 +3,6 @@ import {
   DndContext, DragOverlay, MouseSensor, pointerWithin, TouchSensor, useDraggable, useDroppable, useSensor, useSensors,
 } from '@dnd-kit/core';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, List, ListTodo, Menu, Palette, Plus } from 'lucide-react';
-import { request } from './api';
 import {
   atTime, capitalize, CATEGORIES, categoryFor, dayEvents, dayStart, durationOf, EVENT_MIN_HEIGHT, HOUR_HEIGHT,
   localDate, minuteOfDay, schedule, shiftDay, shortDate, timeLabel, timelineMinute, titleDate, weekday,
@@ -242,7 +241,7 @@ function Calendar({ days, now, tasks, colors, busy, selectedId, preview, onOpen,
   );
 }
 
-export function Planner({ token, onExpired }) {
+export function Planner({ call }) {
   const [tasks, setTasks] = useState([]);
   const [now, setNow] = useState(new Date());
   const [firstDay, setFirstDay] = useState(() => dayStart(new Date()));
@@ -271,15 +270,6 @@ export function Planner({ token, onExpired }) {
   const days = compact ? [firstDay] : [firstDay, shiftDay(firstDay, 1), shiftDay(firstDay, 2)];
   const selected = popup?.id ? tasks.find((task) => task.id === popup.id) : null;
   const closePopup = () => setPopup((current) => current === popup ? null : current);
-
-  const call = useCallback(async (path, options = {}) => {
-    try {
-      return await request(path, { ...options, token });
-    } catch (failure) {
-      if (failure.status === 401) onExpired(token);
-      throw failure;
-    }
-  }, [token, onExpired]);
 
   const load = useCallback(async (signal) => {
     setLoading(true);

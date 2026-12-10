@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Download, LogOut, Moon, Pause, Play, Sun } from 'lucide-react';
-import { request } from './api';
+import { createSession } from './session';
 import { Planner } from './Planner';
 import { useAnimatedHeight } from './useAnimatedHeight';
 import '@fontsource-variable/golos-text';
 import './styles.css';
 
 const MIN_PASSWORD_LENGTH = 5;
-const SESSION_KEY = 'kontur.session';
 const THEME_KEY = '4box.theme';
+const auth = createSession();
 
 function readTheme() {
   try {
@@ -20,20 +20,14 @@ function readTheme() {
   }
 }
 
-function readSession() {
-  try {
-    const session = JSON.parse(sessionStorage.getItem(SESSION_KEY));
-    if (typeof session?.user?.username === 'string' && typeof session.token === 'string' &&
-        session.token.length > 0 && Number.isFinite(session.until) && session.until > Date.now()) {
-      return session;
-    }
-  } catch {
-    // Unavailable or malformed browser storage is treated as a signed-out session.
+function revealSession(commit) {
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return document.startViewTransition(() => flushSync(commit)).updateCallbackDone;
   }
-  return null;
+  commit();
 }
 
-function AuthScreen({ onSession, expired }) {
+function AuthScreen({ restoring, message, canRetry }) {
   const [register, setRegister] = useState(false);
   const { frame, content } = useAnimatedHeight();
   const [pending, setPending] = useState(false);
@@ -43,20 +37,19 @@ function AuthScreen({ onSession, expired }) {
     event.preventDefault();
     if (pending) return;
     const data = new FormData(event.currentTarget);
-    const body = { email: data.get('email'), password: data.get('password') };
-    if (register) {
-      body.username = data.get('username');
-      if ([...body.password].length < MIN_PASSWORD_LENGTH) {
-        setError('Пароль должен быть не короче 5 символов.');
-        return;
-      }
+    const credentials = { email: data.get('email'), password: data.get('password') };
+    const username = register ? data.get('username') : undefined;
+    if (register && [...credentials.password].length < MIN_PASSWORD_LENGTH) {
+      setError('Пароль должен быть не короче 5 символов.');
+      return;
     }
     setError('');
     setPending(true);
     try {
-      onSession(await request(register ? '/users' : '/auth/login', { method: 'POST', body }));
+      await auth.signIn(credentials, username, revealSession);
     } catch (failure) {
-      setError(failure.message);
+      if (failure.accountCreated) setRegister(false);
+      if (failure.name !== 'AbortError') setError(failure.message);
     } finally {
       setPending(false);
     }
@@ -72,26 +65,30 @@ function AuthScreen({ onSession, expired }) {
         <p>Собирай задачи, расставляй приоритеты и выделяй время в календаре.</p>
       </div>
       <section className="panel auth-card" aria-labelledby="auth-title">
-        <div className="switcher" aria-label="Вход или регистрация">
+        {!restoring && <div className="switcher" aria-label="Вход или регистрация">
           <button type="button" className={!register ? 'active' : ''} aria-pressed={!register} disabled={pending}
             onClick={() => { setRegister(false); setError(''); }}>Вход</button>
           <button type="button" className={register ? 'active' : ''} aria-pressed={register} disabled={pending}
             onClick={() => { setRegister(true); setError(''); }}>Регистрация</button>
-        </div>
+        </div>}
         <div ref={frame} className="animated-height auth-frame">
           <div ref={content} className="auth-content">
-            <h1 id="auth-title" key={register ? 'register' : 'login'}>{register ? 'Создать аккаунт' : 'Вход в аккаунт'}</h1>
-            <form className="form" onSubmit={submit}>
+            <h1 id="auth-title" key={restoring ? 'restore' : register ? 'register' : 'login'}>
+              {restoring ? 'Восстанавливаем сессию…' : register ? 'Создать аккаунт' : 'Вход в аккаунт'}
+            </h1>
+            {!restoring && <form className="form" onSubmit={submit}>
               {register && <label className="auth-username">Имя<input name="username" autoComplete="nickname" maxLength={100} placeholder="Как к тебе обращаться" required /></label>}
               <label>Почта<input name="email" type="email" autoComplete="username" maxLength={254} placeholder="name@example.com" required /></label>
               <label>Пароль<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'}
                 minLength={register ? MIN_PASSWORD_LENGTH : undefined} maxLength={1024} placeholder="Введи пароль" required /></label>
               {register && <p className="hint">Минимум {MIN_PASSWORD_LENGTH} символов.</p>}
-              {(error || expired) && <p className="form-error" role="alert">{error || expired}</p>}
+              {(error || message) && <p className="form-error" role="alert">{error || message}</p>}
+              {canRetry && <button type="button" className="button quiet wide" disabled={pending}
+                onClick={() => { setError(''); auth.restore(); }}>Повторить подключение</button>}
               <button type="submit" className="button primary wide" disabled={pending}>
                 {pending ? 'Подключаемся…' : register ? 'Зарегистрироваться' : 'Войти'}
               </button>
-            </form>
+            </form>}
           </div>
         </div>
       </section>
@@ -100,10 +97,12 @@ function AuthScreen({ onSession, expired }) {
 }
 
 function App() {
-  const [{ session, expired }, setAuth] = useState(() => ({ session: readSession(), expired: '' }));
+  const { session, restoring, message, canRetry } = useSyncExternalStore(auth.subscribe, auth.snapshot);
   const [theme, setTheme] = useState(readTheme);
   const [motionPaused, setMotionPaused] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
+
+  useEffect(() => auth.start(), []);
 
   useEffect(() => {
     const offerInstall = (event) => { event.preventDefault(); setInstallPrompt(event); };
@@ -126,47 +125,6 @@ function App() {
       // The selected theme remains active in this tab when storage is disabled.
     }
   }, [theme]);
-
-  function signIn(response) {
-    const update = () => setAuth({
-      session: {
-        user: { username: response.user.username },
-        token: response.access_token,
-        until: Date.now() + response.expires_in * 1000,
-      },
-      expired: '',
-    });
-    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.startViewTransition(() => flushSync(update));
-    } else {
-      update();
-    }
-  }
-
-  function signOut() {
-    setAuth({ session: null, expired: '' });
-  }
-
-  const expireSession = useCallback((token) => {
-    setAuth((current) => current.session?.token === token
-      ? { session: null, expired: 'Сессия истекла. Войди снова, чтобы продолжить.' }
-      : current);
-  }, []);
-
-  useEffect(() => {
-    try {
-      if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-      else sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Sign-in still works while the page is open if storage is disabled.
-    }
-  }, [session]);
-
-  useEffect(() => {
-    if (!session) return;
-    const timer = setTimeout(() => expireSession(session.token), Math.max(0, session.until - Date.now()));
-    return () => clearTimeout(timer);
-  }, [session, expireSession]);
 
   return (
     <>
@@ -196,15 +154,15 @@ function App() {
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
               {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
             </button>
-            {session && <button type="button" className="button quiet icon-only sign-out" aria-label="Выйти" title="Выйти" onClick={signOut}>
+            {session && <button type="button" className="button quiet icon-only sign-out" aria-label="Выйти" title="Выйти" onClick={auth.signOut}>
               <LogOut size={18} aria-hidden="true" />
             </button>}
           </div>
         </div>
       </header>
       {session
-        ? <Planner key={session.token} token={session.token} onExpired={expireSession} />
-        : <AuthScreen onSession={signIn} expired={expired} />}
+        ? <Planner key={session.user.id} call={auth.request} />
+        : <AuthScreen restoring={restoring} message={message} canRetry={canRetry} />}
     </>
   );
 }

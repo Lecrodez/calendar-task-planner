@@ -19,6 +19,7 @@ var (
 	ErrTitleRequired     = errors.New("title is required")
 	ErrTitleTooLong      = errors.New("title is too long")
 	ErrDescritionTooLong = errors.New("description is too long")
+	ErrSessionNotFound   = errors.New("session not found")
 )
 
 type PostgresStore struct {
@@ -50,6 +51,39 @@ func (s *PostgresStore) FindUserCredentials(ctx context.Context, email string) (
 		return model.User{}, "", ErrUserNotFound
 	}
 	return user, hash, err
+}
+
+func (s *PostgresStore) RotateRefreshToken(ctx context.Context, oldHash, newHash string) (model.User, time.Time, error) {
+	var user model.User
+	var expiresAt time.Time
+	err := s.pool.QueryRow(ctx, `UPDATE auth_sessions AS session
+		SET refresh_token_hash = $2, updated_at = NOW()
+		FROM users AS account
+		WHERE session.refresh_token_hash = $1
+		  AND session.revoked_at IS NULL
+		  AND session.expires_at > NOW()
+		  AND account.id = session.user_id
+		RETURNING session.user_id, account.email, account.username, session.expires_at`, oldHash, newHash).
+		Scan(&user.ID, &user.Email, &user.Username, &expiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, time.Time{}, ErrSessionNotFound
+	}
+	if err != nil {
+		return model.User{}, time.Time{}, fmt.Errorf("rotate refresh token: %w", err)
+	}
+	return user, expiresAt, nil
+}
+
+func (s *PostgresStore) CreateSession(ctx context.Context, userID int64, refreshTokenHash string, expiresAt time.Time) (model.AuthSession, error) {
+	var session model.AuthSession
+	err := s.pool.QueryRow(ctx, `INSERT INTO auth_sessions (user_id, refresh_token_hash, expires_at)
+		VALUES ($1, $2, $3)
+		RETURNING id, user_id, refresh_token_hash, expires_at, created_at, updated_at`, userID, refreshTokenHash, expiresAt).
+		Scan(&session.ID, &session.UserID, &session.RefreshTokenHash, &session.ExpiresAt, &session.CreatedAt, &session.UpdatedAt)
+	if err != nil {
+		return model.AuthSession{}, fmt.Errorf("create session: %w", err)
+	}
+	return session, nil
 }
 
 const taskColumns = `id, title, description, COALESCE(category, ''), start_at, end_at, completed`

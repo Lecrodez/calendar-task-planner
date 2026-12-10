@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -17,6 +18,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+var version = "dev"
+
 func main() {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Fatal("не удалось прочитать .env")
@@ -27,7 +30,7 @@ func main() {
 		log.Fatalf("не удалось загрузить конфигурацию: %v", err)
 	}
 
-	tokens, err := auth.NewTokens(cfg.JWTSecret)
+	tokens, err := auth.NewTokens(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
 	if err != nil {
 		log.Fatalf("JWT_SECRET: %v", err)
 	}
@@ -52,6 +55,10 @@ func main() {
 
 	store := repository.NewPostgresStore(pool)
 	mux := handler.NewRouter(store, store, tokens)
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintln(w, version)
+	})
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -7,7 +7,8 @@ RUN go mod download
 
 COPY cmd ./cmd
 COPY internal ./internal
-RUN go build -o /out/planner ./cmd
+ARG BUILD_VERSION=dev
+RUN go build -ldflags "-X main.version=${BUILD_VERSION}" -o /out/planner ./cmd
 
 FROM alpine:3.18.2
 

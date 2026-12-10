@@ -21,7 +21,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BUILD_VERSION: "${BUILD_VERSION:-dev}"
     environment:
+      ACCESS_TOKEN_TTL: "${ACCESS_TOKEN_TTL:-}"
+      REFRESH_TOKEN_TTL: "${REFRESH_TOKEN_TTL:-}"
       JWT_SECRET: ${JWT_SECRET}
       DATABASE_URL: "postgresql://planner:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/calendar_task_planner"
     depends_on:

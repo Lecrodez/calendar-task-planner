@@ -91,7 +91,7 @@ func (h authHandler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	refreshToken := h.tokens.NewRefreshToken()
-	expiresAt := time.Now().Add(auth.RefreshTokenTTL)
+	expiresAt := time.Now().Add(h.tokens.RefreshTokenTTL())
 	_, err = h.users.CreateSession(r.Context(), user.ID, h.tokens.HashRefreshToken(refreshToken), expiresAt)
 	if err != nil {
 		writeAuthError(w, "create session", err)
@@ -148,7 +148,7 @@ func (h authHandler) writeToken(w http.ResponseWriter, status int, user model.Us
 		AccessToken string     `json:"access_token"`
 		TokenType   string     `json:"token_type"`
 		ExpiresIn   int64      `json:"expires_in"`
-	}{User: user, AccessToken: token, TokenType: "Bearer", ExpiresIn: int64(auth.AccessTokenTTL.Seconds())}
+	}{User: user, AccessToken: token, TokenType: "Bearer", ExpiresIn: int64(h.tokens.AccessTokenTTL() / time.Second)}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

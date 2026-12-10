@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"calendar-task-planner/internal/auth"
 	model "calendar-task-planner/internal/models"
@@ -17,7 +20,7 @@ import (
 
 func testTokens(t *testing.T, letter byte) *auth.Tokens {
 	t.Helper()
-	tokens, err := auth.NewTokens(bytes.Repeat([]byte{letter}, 32))
+	tokens, err := auth.NewTokens(bytes.Repeat([]byte{letter}, 32), 15*time.Minute, 168*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,10 +153,14 @@ func TestRefreshRotatesTokenOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := testTokens(t, 'k')
+	tokens, err := auth.NewTokens(bytes.Repeat([]byte{'k'}, 32), 30*time.Second, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(store, store, tokens)
 
 	login := httptest.NewRecorder()
+	start := time.Now().Truncate(time.Second)
 	body := fmt.Sprintf(`{"email":%q,"password":%q}`, user.Email, password)
 	router.ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(body)))
 	if login.Code != http.StatusOK {
@@ -162,6 +169,9 @@ func TestRefreshRotatesTokenOnce(t *testing.T) {
 	cookies := login.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "refresh_token" || cookies[0].Value == "" {
 		t.Fatal("login did not set a refresh cookie")
+	}
+	if expiry := cookies[0].Expires; expiry.Before(start.Add(2*time.Hour)) || expiry.After(time.Now().Truncate(time.Second).Add(2*time.Hour)) {
+		t.Fatalf("cookie expiry %v does not match the configured refresh lifetime", expiry)
 	}
 
 	refresh := func(cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -190,6 +200,23 @@ func TestRefreshRotatesTokenOnce(t *testing.T) {
 	}
 	if !rotated[0].Expires.Equal(cookies[0].Expires) {
 		t.Fatal("refresh changed the session expiration")
+	}
+	for _, result := range []*httptest.ResponseRecorder{login, success} {
+		var payload struct {
+			AccessToken string `json:"access_token"`
+			ExpiresIn   int64  `json:"expires_in"`
+		}
+		if err := json.Unmarshal(result.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		var claims jwt.RegisteredClaims
+		if _, _, err := jwt.NewParser().ParseUnverified(payload.AccessToken, &claims); err != nil {
+			t.Fatal(err)
+		}
+		if payload.ExpiresIn != 30 || claims.ExpiresAt == nil || claims.IssuedAt == nil ||
+			claims.ExpiresAt.Sub(claims.IssuedAt.Time) != 30*time.Second {
+			t.Fatal("JWT claims and expires_in do not match the configured access lifetime")
+		}
 	}
 	var response struct {
 		User        model.User `json:"user"`

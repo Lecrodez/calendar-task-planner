@@ -10,7 +10,7 @@ import (
 
 func TestVerifyRejectsInvalidTokenClaims(t *testing.T) {
 	key := bytes.Repeat([]byte{1}, 32)
-	tokens, err := NewTokens(key)
+	tokens, err := NewTokens(key, 15*time.Minute, 168*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

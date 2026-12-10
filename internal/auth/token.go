@@ -14,23 +14,28 @@ import (
 )
 
 const (
-	tokenIssuer     = "calendar-task-planner"
-	tokenAudience   = "calendar-task-planner-api"
-	AccessTokenTTL  = 15 * time.Minute
-	RefreshTokenTTL = 7 * 24 * time.Hour
+	tokenIssuer   = "calendar-task-planner"
+	tokenAudience = "calendar-task-planner-api"
 )
 
 type Tokens struct {
-	key    []byte
-	parser *jwt.Parser
+	key        []byte
+	parser     *jwt.Parser
+	accessTTL  time.Duration
+	refreshTTL time.Duration
 }
 
-func NewTokens(key []byte) (*Tokens, error) {
+func NewTokens(key []byte, accessTTL, refreshTTL time.Duration) (*Tokens, error) {
 	if len(key) < 32 {
 		return nil, errors.New("JWT signing key must contain at least 32 bytes")
 	}
+	if accessTTL < time.Second || refreshTTL < time.Second {
+		return nil, errors.New("token lifetimes must be at least 1s")
+	}
 	return &Tokens{
-		key: slices.Clone(key),
+		key:        slices.Clone(key),
+		accessTTL:  accessTTL.Truncate(time.Second),
+		refreshTTL: refreshTTL,
 		parser: jwt.NewParser(
 			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 			jwt.WithStrictDecoding(),
@@ -40,6 +45,9 @@ func NewTokens(key []byte) (*Tokens, error) {
 		),
 	}, nil
 }
+
+func (t *Tokens) AccessTokenTTL() time.Duration  { return t.accessTTL }
+func (t *Tokens) RefreshTokenTTL() time.Duration { return t.refreshTTL }
 
 func (t *Tokens) Issue(userID int64) (string, error) {
 	if userID <= 0 {
@@ -51,7 +59,7 @@ func (t *Tokens) Issue(userID int64) (string, error) {
 		Audience:  jwt.ClaimStrings{tokenAudience},
 		Subject:   strconv.FormatInt(userID, 10),
 		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(AccessTokenTTL)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(t.accessTTL)),
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(t.key)
 }

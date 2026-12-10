@@ -20,7 +20,7 @@ export async function request(path, { method = 'GET', body, token, signal } = {}
   let response;
   try {
     response = await fetch('/api' + path, {
-      method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers, signal, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
